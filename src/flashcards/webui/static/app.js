@@ -1,0 +1,408 @@
+/* Flashcards control panel — talks to /api/* on the same origin. */
+(() => {
+  "use strict";
+
+  const state = {
+    configPath: "",
+    saved: null,
+    dirty: false,
+    busy: false,
+    logFilter: "",
+    pollTimer: null,
+  };
+
+  const $ = (sel) => document.querySelector(sel);
+  const $$ = (sel) => [...document.querySelectorAll(sel)];
+
+  async function api(method, path, body) {
+    const opts = { method, headers: {} };
+    if (body !== undefined) {
+      opts.headers["Content-Type"] = "application/json";
+      opts.body = JSON.stringify(body);
+    }
+    const res = await fetch(path, opts);
+    let data = {};
+    const text = await res.text();
+    if (text) {
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = { error: text };
+      }
+    }
+    if (!res.ok) {
+      const err = new Error(data.error || res.statusText || `HTTP ${res.status}`);
+      err.status = res.status;
+      err.data = data;
+      throw err;
+    }
+    return data;
+  }
+
+  function formConfig() {
+    return {
+      source_file: $("#src").value.trim(),
+      anki_connect_url: $("#url").value.trim(),
+      deck_allowlist: (state.saved && state.saved.deck_allowlist) || [],
+      unknown_deck: $("#unk").value,
+      logging: {
+        level: $("#lvl").value,
+        file: $("#lf").value.trim(),
+      },
+    };
+  }
+
+  function fillForm(cfg) {
+    $("#src").value = cfg.source_file || "";
+    $("#url").value = cfg.anki_connect_url || "";
+    $("#unk").value = cfg.unknown_deck || "error";
+    $("#lvl").value = (cfg.logging && cfg.logging.level) || "INFO";
+    $("#lf").value = (cfg.logging && cfg.logging.file) || "";
+    $("#runbar-path").textContent = cfg.source_file || "(no source file)";
+    state.dirty = false;
+    updateSaveButton();
+  }
+
+  function updateSaveButton() {
+    const btn = $("#btn-save");
+    if (state.dirty) {
+      btn.disabled = false;
+      btn.textContent = "Save";
+    } else {
+      btn.disabled = true;
+      btn.textContent = "Saved";
+    }
+  }
+
+  function markDirty() {
+    state.dirty = true;
+    updateSaveButton();
+  }
+
+  function showBanner(kind, title, detail) {
+    const el = $("#status-banner");
+    el.hidden = false;
+    el.className = "banner" + (kind ? ` banner--${kind}` : "");
+    $("#status-title").textContent = title;
+    $("#status-detail").textContent = detail || "";
+  }
+
+  function setBusy(busy) {
+    state.busy = busy;
+    $$("[data-run]").forEach((btn) => {
+      btn.disabled = busy;
+    });
+    document.body.classList.toggle("is-running", busy);
+  }
+
+  function switchTab(name) {
+    $$(".tab").forEach((tab) => {
+      const on = tab.dataset.tab === name;
+      tab.setAttribute("aria-selected", String(on));
+      const panel = document.getElementById(tab.dataset.tab);
+      if (panel) panel.hidden = !on;
+    });
+  }
+
+  async function loadConfig() {
+    const data = await api("GET", "/api/config");
+    state.configPath = data.path;
+    state.saved = data.config;
+    $("#config-path-label").textContent = `Config: ${data.path}`;
+    fillForm(data.config);
+    await refreshDecks();
+    await refreshLogs();
+  }
+
+  async function saveConfig() {
+    const body = formConfig();
+    body.deck_allowlist = state.saved.deck_allowlist;
+    const data = await api("PUT", "/api/config", body);
+    state.saved = data.config;
+    fillForm(data.config);
+    showBanner("ok", "Config saved", data.path);
+  }
+
+  async function refreshDecks() {
+    const data = await api("GET", "/api/decks");
+    const decks = data.decks || [];
+    if (state.saved) state.saved.deck_allowlist = decks;
+    $("#decks-count").textContent = String(decks.length);
+    $("#decks-tab-count").textContent = String(decks.length);
+    const list = $("#deck-list");
+    list.innerHTML = "";
+    if (!decks.length) {
+      list.innerHTML = '<li class="field__hint">Allowlist is empty — every deck is accepted.</li>';
+      return;
+    }
+    for (const name of decks) {
+      const li = document.createElement("li");
+      li.className = "deck-item";
+      li.innerHTML =
+        `<span class="deck-item__name"></span>` +
+        `<button class="btn btn--sm btn--danger" type="button">Remove</button>`;
+      li.querySelector(".deck-item__name").textContent = name;
+      li.querySelector("button").addEventListener("click", () => removeDeck(name));
+      list.appendChild(li);
+    }
+  }
+
+  async function addDeck(name) {
+    await api("POST", "/api/decks", { name });
+    $("#deck-new").value = "";
+    await refreshDecks();
+    showBanner("ok", "Deck added", name);
+  }
+
+  async function removeDeck(name) {
+    if (!confirm(`Remove deck "${name}" from the allowlist?`)) return;
+    await api("DELETE", `/api/decks/${encodeURIComponent(name)}`);
+    await refreshDecks();
+    showBanner("ok", "Deck removed", name);
+  }
+
+  async function suggestDecks() {
+    const box = $("#suggest-box");
+    try {
+      const data = await api("GET", "/api/decks/suggest");
+      const suggestions = data.suggestions || [];
+      box.hidden = false;
+      if (!suggestions.length) {
+        box.innerHTML = '<p class="field__hint">No unknown decks in pending cards.</p>';
+        return;
+      }
+      box.innerHTML = "<p class=\"field__hint\">Used by pending cards but not allowlisted:</p>";
+      const ul = document.createElement("ul");
+      ul.className = "deck-list";
+      for (const s of suggestions) {
+        const li = document.createElement("li");
+        li.className = "deck-item";
+        const hint = s.near_match ? ` (looks like ${s.near_match})` : "";
+        li.innerHTML =
+          `<span class="deck-item__name"></span>` +
+          `<span class="badge"></span>` +
+          `<button class="btn btn--sm btn--primary" type="button">Add</button>`;
+        li.querySelector(".deck-item__name").textContent = s.name + hint;
+        li.querySelector(".badge").textContent = `${s.count} card(s)`;
+        li.querySelector("button").addEventListener("click", async () => {
+          await addDeck(s.name);
+          await suggestDecks();
+        });
+        ul.appendChild(li);
+      }
+      box.appendChild(ul);
+    } catch (e) {
+      box.hidden = false;
+      box.innerHTML = `<p class="field__hint">${escapeHtml(e.message)}</p>`;
+    }
+  }
+
+  function escapeHtml(s) {
+    return String(s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  }
+
+  async function refreshLogs() {
+    const q = state.logFilter ? `?filter=${encodeURIComponent(state.logFilter)}` : "";
+    const data = await api("GET", `/api/logs${q}`);
+    $("#log-path-label").textContent = data.path || "(file logging disabled)";
+    const pane = $("#logpane");
+    pane.innerHTML = "";
+    if (data.message) {
+      pane.textContent = data.message;
+      return;
+    }
+    for (const line of data.lines || []) {
+      const span = document.createElement("span");
+      span.className = "log-line";
+      if (line.includes("SKIP")) span.classList.add("log-line--skip");
+      if (line.includes("ERROR")) span.classList.add("log-line--error");
+      span.textContent = line;
+      pane.appendChild(span);
+      pane.appendChild(document.createTextNode("\n"));
+    }
+  }
+
+  async function startRun(command) {
+    if (state.dirty) {
+      const go = confirm(
+        "You have unsaved config changes. Save before running?\n\n" +
+          "OK = save then run. Cancel = stay here.",
+      );
+      if (!go) return;
+      try {
+        await saveConfig();
+      } catch (e) {
+        showBanner("err", "Could not save config", e.message);
+        return;
+      }
+    }
+    try {
+      await api("POST", `/api/run/${command}`);
+    } catch (e) {
+      showBanner("err", "Could not start run", e.message);
+      return;
+    }
+    setBusy(true);
+    showBanner("", "Running…", command);
+    pollStatus();
+  }
+
+  async function pollStatus() {
+    if (state.pollTimer) clearTimeout(state.pollTimer);
+    try {
+      const data = await api("GET", "/api/run/status");
+      const output = (data.output || []).join("\n");
+      if (data.busy) {
+        showBanner("", `Running ${data.command || ""}…`, output.split("\n").slice(-3).join("\n"));
+        state.pollTimer = setTimeout(pollStatus, 400);
+        return;
+      }
+      setBusy(false);
+      const kind =
+        data.status === "ok"
+          ? "ok"
+          : data.status === "synced_with_skips"
+            ? "warn"
+            : data.exit_code
+              ? "err"
+              : "ok";
+      const title =
+        data.status === "ok"
+          ? "Done"
+          : data.status === "synced_with_skips"
+            ? "Synced with skips"
+            : data.exit_code
+              ? "Finished with errors"
+              : "Idle";
+      showBanner(kind, title, output || `exit ${data.exit_code}`);
+      await refreshLogs();
+      await refreshDecks();
+    } catch (e) {
+      setBusy(false);
+      showBanner("err", "Status poll failed", e.message);
+    }
+  }
+
+  function bind() {
+    $$(".tab").forEach((tab) => {
+      tab.addEventListener("click", () => switchTab(tab.dataset.tab));
+    });
+
+    ["src", "url", "unk", "lvl", "lf"].forEach((id) => {
+      $(`#${id}`).addEventListener("input", markDirty);
+      $(`#${id}`).addEventListener("change", markDirty);
+    });
+
+    $("#btn-save").addEventListener("click", async () => {
+      try {
+        await saveConfig();
+      } catch (e) {
+        showBanner("err", "Save failed", e.message);
+      }
+    });
+
+    $("#btn-browse-src").addEventListener("click", async () => {
+      await browsePath({
+        button: $("#btn-browse-src"),
+        kind: "markdown",
+        input: $("#src"),
+        onPicked: (path) => {
+          $("#runbar-path").textContent = path;
+        },
+      });
+    });
+
+    $("#btn-browse-log").addEventListener("click", async () => {
+      await browsePath({
+        button: $("#btn-browse-log"),
+        kind: "log",
+        input: $("#lf"),
+      });
+    });
+
+    async function browsePath({ button, kind, input, onPicked }) {
+      button.disabled = true;
+      try {
+        const data = await api("POST", "/api/pick-file", {
+          kind,
+          default_path: input.value.trim() || undefined,
+        });
+        if (data.path) {
+          input.value = data.path;
+          markDirty();
+          if (onPicked) onPicked(data.path);
+        }
+      } catch (e) {
+        if (e.status === 409) {
+          // User cancelled the Finder dialog — not an error.
+          return;
+        }
+        showBanner("err", "Could not open file picker", e.message);
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    $("#btn-reset").addEventListener("click", () => {
+      if (!state.saved) return;
+      fillForm({
+        source_file: "",
+        anki_connect_url: "http://127.0.0.1:8765",
+        unknown_deck: "error",
+        logging: { level: "INFO", file: "~/.local/state/flashcards/flashcards.log" },
+        deck_allowlist: state.saved.deck_allowlist,
+      });
+      markDirty();
+    });
+
+    $("#deck-add-form").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const name = $("#deck-new").value.trim();
+      if (!name) return;
+      try {
+        await addDeck(name);
+      } catch (e) {
+        showBanner("err", "Could not add deck", e.message);
+      }
+    });
+
+    $("#btn-suggest").addEventListener("click", () => suggestDecks());
+
+    $$("[data-run]").forEach((btn) => {
+      btn.addEventListener("click", () => startRun(btn.dataset.run));
+    });
+
+    $$(".segmented__btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        $$(".segmented__btn").forEach((b) =>
+          b.setAttribute("aria-pressed", String(b === btn)),
+        );
+        state.logFilter = btn.dataset.filter || "";
+        try {
+          await refreshLogs();
+        } catch (e) {
+          showBanner("err", "Could not load logs", e.message);
+        }
+      });
+    });
+
+    $("#btn-log-refresh").addEventListener("click", () => refreshLogs());
+    $("#btn-log-copy").addEventListener("click", async () => {
+      const text = $("#logpane").innerText;
+      try {
+        await navigator.clipboard.writeText(text);
+        showBanner("ok", "Copied", `${text.split("\n").length} lines`);
+      } catch (e) {
+        showBanner("err", "Copy failed", e.message);
+      }
+    });
+  }
+
+  bind();
+  loadConfig().catch((e) => {
+    showBanner("err", "Failed to load config", e.message);
+  });
+})();

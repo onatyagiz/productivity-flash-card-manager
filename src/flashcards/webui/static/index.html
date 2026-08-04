@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Flashcards</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<header class="runbar">
+  <div class="runbar__brand">
+    <span class="runbar__title">Flashcards</span>
+    <span class="runbar__path" id="runbar-path">—</span>
+  </div>
+  <div class="runbar__actions">
+    <button class="btn" data-run="check" type="button">Check</button>
+    <button class="btn btn--primary" data-run="sync" type="button">Sync</button>
+    <button class="btn" data-run="dry-run" type="button">Sync (dry-run)</button>
+    <button class="btn" data-run="start-anki" type="button">Start Anki</button>
+    <details class="menu">
+      <summary class="btn btn--ghost">More…</summary>
+      <div class="menu__items">
+        <button class="menu__item" type="button" disabled title="Use the CLI for now">Export CSV</button>
+        <button class="menu__item" type="button" disabled title="Use the CLI for now">Mark imported</button>
+        <button class="menu__item" type="button" disabled title="Use the CLI for now">Migrate…</button>
+      </div>
+    </details>
+  </div>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button class="tab" role="tab" aria-selected="true" data-tab="config" type="button">Config</button>
+  <button class="tab" role="tab" aria-selected="false" data-tab="decks" type="button">
+    Decks <span class="tab__count" id="decks-tab-count">0</span>
+  </button>
+  <button class="tab" role="tab" aria-selected="false" data-tab="logs" type="button">Logs</button>
+</nav>
+
+<main>
+
+  <div id="status-banner" class="banner" hidden>
+    <div class="banner__body">
+      <div class="banner__title" id="status-title"></div>
+      <div class="banner__detail mono" id="status-detail"></div>
+    </div>
+  </div>
+
+  <section class="panel stack" id="config" role="tabpanel">
+    <div class="card stack">
+      <div class="card__head"><h2>Source</h2></div>
+      <div class="field">
+        <label class="field__label" for="src">Source file</label>
+        <div class="row">
+          <input class="input input--mono" id="src" style="flex:1">
+          <button class="btn" id="btn-browse-src" type="button">Browse…</button>
+        </div>
+      </div>
+      <div class="field">
+        <label class="field__label" for="url">AnkiConnect URL</label>
+        <input class="input input--mono" id="url">
+      </div>
+      <p class="field__hint mono" id="config-path-label"></p>
+    </div>
+    <div class="card stack">
+      <div class="card__head"><h2>Behaviour &amp; logging</h2></div>
+      <div class="field">
+        <label class="field__label" for="unk">Unknown deck</label>
+        <select class="select" id="unk">
+          <option value="error">error — skip the card and report it</option>
+          <option value="warn">warn — import anyway, log a warning</option>
+        </select>
+      </div>
+      <div class="field">
+        <label class="field__label" for="lvl">Log level</label>
+        <select class="select" id="lvl">
+          <option>DEBUG</option>
+          <option>INFO</option>
+          <option>WARNING</option>
+          <option>ERROR</option>
+        </select>
+      </div>
+      <div class="field">
+        <label class="field__label" for="lf">Log file</label>
+        <div class="row">
+          <input class="input input--mono" id="lf" style="flex:1">
+          <button class="btn" id="btn-browse-log" type="button">Browse…</button>
+        </div>
+        <span class="field__hint">Empty = stderr only.</span>
+      </div>
+    </div>
+    <div class="row row--between">
+      <button class="btn btn--ghost" id="btn-reset" type="button">Reset to defaults</button>
+      <div class="row">
+        <button class="btn btn--primary" id="btn-save" type="button" disabled>Saved</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel stack" id="decks" role="tabpanel" hidden>
+    <div class="card stack">
+      <div class="card__head">
+        <h2>Deck allowlist <span class="tab__count" id="decks-count">0</span></h2>
+        <button class="btn btn--sm" id="btn-suggest" type="button">Suggest from source</button>
+      </div>
+      <ul class="deck-list" id="deck-list"></ul>
+      <form class="row" id="deck-add-form">
+        <input class="input input--mono" id="deck-new" placeholder="New deck name, e.g. Statistics" aria-label="New deck name">
+        <button class="btn btn--primary" type="submit">Add</button>
+      </form>
+      <div id="suggest-box" class="stack" hidden></div>
+    </div>
+  </section>
+
+  <section class="panel stack" id="logs" role="tabpanel" hidden>
+    <div class="card stack">
+      <div class="card__head">
+        <h2>Logs</h2>
+        <div class="row">
+          <button class="btn btn--sm" id="btn-log-refresh" type="button">Refresh</button>
+          <button class="btn btn--sm" id="btn-log-copy" type="button">Copy</button>
+        </div>
+      </div>
+      <div class="filterbar row row--between">
+        <div class="segmented" role="group" aria-label="Filter log lines">
+          <button class="segmented__btn" data-filter="" aria-pressed="true" type="button">All</button>
+          <button class="segmented__btn" data-filter="skip" aria-pressed="false" type="button">SKIP</button>
+          <button class="segmented__btn" data-filter="error" aria-pressed="false" type="button">ERROR</button>
+        </div>
+        <span class="field__hint mono" id="log-path-label">—</span>
+      </div>
+      <pre class="logpane" id="logpane"></pre>
+    </div>
+  </section>
+
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,521 @@
+"""Localhost JSON API + static file server for the Flashcards control panel.
+
+Binds 127.0.0.1 only. Translates HTTP to `settings` / command-layer calls; no
+card logic lives here. One run job at a time.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import threading
+import webbrowser
+from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, unquote, urlparse
+
+from flashcards.anki import AnkiClient, AnkiConnectError
+from flashcards.cli import cmd_check
+from flashcards.config import (
+    Config,
+    ConfigError,
+    load_config,
+    resolve_source,
+    save_config,
+)
+from flashcards.settings import (
+    DEFAULT_LOG_LIMIT,
+    PickCancelled,
+    SettingsError,
+    add_deck,
+    list_decks,
+    pick_file,
+    read_log_lines,
+    remove_deck,
+    start_anki,
+    suggest_unknown_decks,
+)
+from flashcards.sync import run_sync
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+# Module-level so tests can monkeypatch without touching the handler class.
+def run_check(path: Path, config: Config) -> int:
+    return cmd_check(path, config)
+
+
+def run_sync_job(path: Path, config: Config, *, dry_run: bool = False) -> int:
+    client = AnkiClient(config.anki_connect_url)
+    result = run_sync(path, config, client, dry_run=dry_run)
+    return 1 if (result.failed or result.skipped_invalid) else 0
+
+
+RUN_COMMANDS = frozenset({"check", "sync", "dry-run", "start-anki"})
+
+
+@dataclass
+class RunState:
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    busy: bool = False
+    command: str | None = None
+    output: list[str] = field(default_factory=list)
+    exit_code: int | None = None
+    status: str = "idle"  # idle | running | ok | synced_with_skips | failed
+
+
+@dataclass
+class AppContext:
+    config_path: Path
+    run: RunState = field(default_factory=RunState)
+
+    def load(self) -> Config:
+        return load_config(self.config_path)
+
+
+def config_to_dict(config: Config) -> dict[str, Any]:
+    return {
+        "source_file": config.source_file,
+        "anki_connect_url": config.anki_connect_url,
+        "deck_allowlist": list(config.deck_allowlist),
+        "unknown_deck": config.unknown_deck,
+        "logging": {
+            "level": config.log_level,
+            "file": config.log_file,
+        },
+    }
+
+
+def config_from_body(body: dict[str, Any]) -> Config:
+    defaults = Config()
+    logging_section = body.get("logging") or {}
+    return Config(
+        source_file=str(body.get("source_file", "")),
+        anki_connect_url=str(
+            body.get("anki_connect_url", defaults.anki_connect_url)
+        ),
+        deck_allowlist=list(body.get("deck_allowlist") or []),
+        unknown_deck=str(body.get("unknown_deck", "error")),
+        log_level=str(logging_section.get("level", "INFO")),
+        log_file=str(logging_section.get("file", defaults.log_file)),
+    )
+
+
+class _ListLogHandler(logging.Handler):
+    """Capture log records into a shared list for the run-status pane."""
+
+    def __init__(self, sink: list[str]):
+        super().__init__()
+        self.sink = sink
+        self.setFormatter(logging.Formatter("%(levelname)s %(message)s"))
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            self.sink.append(self.format(record))
+        except Exception:
+            self.handleError(record)
+
+
+def _classify_status(command: str, exit_code: int, *, hard_failure: bool = False) -> str:
+    if hard_failure:
+        return "failed"
+    if exit_code == 0:
+        return "ok"
+    # Sync exit 1 means the job ran but some cards were skipped/failed — not
+    # a transport error. Connection / config problems set hard_failure.
+    if command in ("sync", "dry-run") and exit_code == 1:
+        return "synced_with_skips"
+    return "failed"
+
+
+def create_server(
+    config_path: str | Path,
+    host: str = "127.0.0.1",
+    port: int = 0,
+) -> ThreadingHTTPServer:
+    """Build a ThreadingHTTPServer bound to `host`:`port` (0 = ephemeral)."""
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        raise ValueError(
+            f"Refusing to bind to {host!r}; the UI must stay on localhost."
+        )
+
+    ctx = AppContext(config_path=Path(config_path).expanduser())
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, fmt: str, *args) -> None:
+            # Keep test / CLI output quiet unless debugging.
+            logging.getLogger("flashcards.webui").debug(
+                "%s - " + fmt, self.address_string(), *args,
+            )
+
+        def _send(self, code: int, payload: Any, *, content_type: str = "application/json") -> None:
+            if content_type == "application/json":
+                raw = json.dumps(payload).encode("utf-8")
+            elif isinstance(payload, bytes):
+                raw = payload
+            else:
+                raw = str(payload).encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(raw)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def _json_error(self, code: int, message: str) -> None:
+            self._send(code, {"error": message})
+
+        def _read_json(self) -> dict[str, Any]:
+            length = int(self.headers.get("Content-Length", "0") or 0)
+            if length <= 0:
+                return {}
+            raw = self.rfile.read(length)
+            if not raw:
+                return {}
+            data = json.loads(raw.decode("utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("JSON body must be an object")
+            return data
+
+        def do_GET(self) -> None:
+            parsed = urlparse(self.path)
+            path = parsed.path
+            qs = parse_qs(parsed.query)
+
+            if path.startswith("/api/"):
+                self._dispatch_api("GET", path, qs, None)
+                return
+            self._serve_static(path)
+
+        def do_PUT(self) -> None:
+            parsed = urlparse(self.path)
+            try:
+                body = self._read_json()
+            except (json.JSONDecodeError, ValueError) as e:
+                self._json_error(400, str(e))
+                return
+            self._dispatch_api("PUT", parsed.path, {}, body)
+
+        def do_POST(self) -> None:
+            parsed = urlparse(self.path)
+            try:
+                body = self._read_json()
+            except (json.JSONDecodeError, ValueError) as e:
+                self._json_error(400, str(e))
+                return
+            self._dispatch_api("POST", parsed.path, {}, body)
+
+        def do_DELETE(self) -> None:
+            parsed = urlparse(self.path)
+            self._dispatch_api("DELETE", parsed.path, {}, None)
+
+        def _dispatch_api(
+            self,
+            method: str,
+            path: str,
+            qs: dict[str, list[str]],
+            body: dict[str, Any] | None,
+        ) -> None:
+            try:
+                if method == "GET" and path == "/api/config":
+                    config = ctx.load()
+                    self._send(200, {
+                        "path": str(ctx.config_path),
+                        "config": config_to_dict(config),
+                    })
+                    return
+
+                if method == "PUT" and path == "/api/config":
+                    assert body is not None
+                    try:
+                        config = config_from_body(body)
+                        save_config(config, ctx.config_path)
+                    except ConfigError as e:
+                        self._json_error(400, str(e))
+                        return
+                    self._send(200, {
+                        "path": str(ctx.config_path),
+                        "config": config_to_dict(config),
+                    })
+                    return
+
+                if method == "POST" and path == "/api/pick-file":
+                    config = ctx.load()
+                    kind = "markdown"
+                    default = None
+                    if body:
+                        kind = str(body.get("kind") or "markdown")
+                        if body.get("default_path"):
+                            default = str(body["default_path"])
+                    if default is None:
+                        if kind == "log":
+                            default = config.log_file or None
+                        elif config.source_file:
+                            default = config.source_file
+                    try:
+                        chosen = pick_file(kind=kind, default_path=default)
+                    except PickCancelled as e:
+                        self._json_error(409, str(e))
+                        return
+                    except SettingsError as e:
+                        self._json_error(400, str(e))
+                        return
+                    self._send(200, {"path": chosen})
+                    return
+
+                if method == "GET" and path == "/api/decks":
+                    self._send(200, {"decks": list_decks(ctx.load())})
+                    return
+
+                if method == "POST" and path == "/api/decks":
+                    assert body is not None
+                    name = str(body.get("name", ""))
+                    try:
+                        updated = add_deck(name, ctx.load(), ctx.config_path)
+                    except SettingsError as e:
+                        msg = str(e)
+                        code = 409 if "already" in msg.lower() else 400
+                        self._json_error(code, msg)
+                        return
+                    self._send(200, {"decks": list_decks(updated)})
+                    return
+
+                if method == "DELETE" and path.startswith("/api/decks/"):
+                    name = unquote(path[len("/api/decks/"):])
+                    if not name or name == "suggest":
+                        self._json_error(404, "Not found")
+                        return
+                    try:
+                        updated = remove_deck(name, ctx.load(), ctx.config_path)
+                    except SettingsError as e:
+                        msg = str(e)
+                        code = 404 if "not on the allowlist" in msg.lower() else 400
+                        self._json_error(code, msg)
+                        return
+                    self._send(200, {"decks": list_decks(updated)})
+                    return
+
+                if method == "GET" and path == "/api/decks/suggest":
+                    config = ctx.load()
+                    try:
+                        source = resolve_source(None, config)
+                        suggestions = suggest_unknown_decks(source, config)
+                    except (ConfigError, SettingsError) as e:
+                        self._json_error(400, str(e))
+                        return
+                    self._send(200, {
+                        "suggestions": [
+                            {
+                                "name": s.name,
+                                "count": s.count,
+                                "near_match": s.near_match,
+                            }
+                            for s in suggestions
+                        ],
+                    })
+                    return
+
+                if method == "GET" and path == "/api/logs":
+                    config = ctx.load()
+                    filt = (qs.get("filter") or [""])[0].lower()
+                    limit_raw = (qs.get("limit") or [str(DEFAULT_LOG_LIMIT)])[0]
+                    try:
+                        limit = int(limit_raw)
+                    except ValueError:
+                        self._json_error(400, f"Invalid limit: {limit_raw!r}")
+                        return
+                    result = read_log_lines(
+                        config.log_file,
+                        limit=limit,
+                        skip_only=filt == "skip",
+                        error_only=filt == "error",
+                    )
+                    self._send(200, {
+                        "path": config.log_file,
+                        "lines": result.lines,
+                        "message": result.message,
+                    })
+                    return
+
+                if method == "GET" and path == "/api/run/status":
+                    with ctx.run.lock:
+                        self._send(200, {
+                            "busy": ctx.run.busy,
+                            "command": ctx.run.command,
+                            "output": list(ctx.run.output),
+                            "exit_code": ctx.run.exit_code,
+                            "status": ctx.run.status,
+                        })
+                    return
+
+                if method == "POST" and path.startswith("/api/run/"):
+                    command = path[len("/api/run/"):]
+                    if command not in RUN_COMMANDS:
+                        self._json_error(404, f"Unknown run command: {command!r}")
+                        return
+                    started = self._start_run(command)
+                    if not started:
+                        self._json_error(409, "A run job is already busy / in flight.")
+                        return
+                    self._send(200, {"started": True, "command": command})
+                    return
+
+                self._json_error(404, f"Unknown API path: {path}")
+            except Exception as e:
+                logging.getLogger("flashcards.webui").exception("API error")
+                self._json_error(500, str(e))
+
+        def _start_run(self, command: str) -> bool:
+            with ctx.run.lock:
+                if ctx.run.busy:
+                    return False
+                ctx.run.busy = True
+                ctx.run.command = command
+                ctx.run.output = []
+                ctx.run.exit_code = None
+                ctx.run.status = "running"
+
+            thread = threading.Thread(
+                target=self._execute_run,
+                args=(command,),
+                daemon=True,
+            )
+            thread.start()
+            return True
+
+        def _execute_run(self, command: str) -> None:
+            from flashcards.logging_setup import setup_logging
+
+            handler = _ListLogHandler(ctx.run.output)
+            root = logging.getLogger()
+            fc_logger = logging.getLogger("flashcards")
+            root.addHandler(handler)
+            fc_logger.addHandler(handler)
+            exit_code = 1
+            hard_failure = False
+            try:
+                config = ctx.load()
+                setup_logging(level=config.log_level, log_file=config.log_file)
+                # Re-attach after setup_logging cleared flashcards handlers.
+                fc_logger.addHandler(handler)
+                if command == "start-anki":
+                    result = start_anki(url=config.anki_connect_url)
+                    ctx.run.output.append(result.message)
+                    exit_code = 0 if result.ok else 1
+                    hard_failure = not result.ok
+                else:
+                    path = resolve_source(None, config)
+                    if command == "check":
+                        exit_code = run_check(path, config)
+                    elif command in ("sync", "dry-run"):
+                        # Sync owns starting Anki: if AnkiConnect is down,
+                        # launch it and wait rather than failing immediately.
+                        anki = start_anki(url=config.anki_connect_url)
+                        ctx.run.output.append(anki.message)
+                        if not anki.ok:
+                            exit_code = 1
+                            hard_failure = True
+                        else:
+                            exit_code = run_sync_job(
+                                path, config, dry_run=(command == "dry-run"),
+                            )
+                    else:
+                        ctx.run.output.append(f"Unknown command: {command}")
+                        exit_code = 2
+                        hard_failure = True
+            except AnkiConnectError as e:
+                ctx.run.output.append(str(e))
+                exit_code = 1
+                hard_failure = True
+            except (ConfigError, SettingsError) as e:
+                ctx.run.output.append(str(e))
+                exit_code = 2
+                hard_failure = True
+            except Exception as e:
+                ctx.run.output.append(f"Unexpected error: {e}")
+                exit_code = 1
+                hard_failure = True
+            finally:
+                root.removeHandler(handler)
+                fc_logger.removeHandler(handler)
+                with ctx.run.lock:
+                    ctx.run.exit_code = exit_code
+                    ctx.run.status = _classify_status(
+                        command, exit_code, hard_failure=hard_failure,
+                    )
+                    ctx.run.busy = False
+        def _serve_static(self, path: str) -> None:
+            rel = "index.html" if path in ("", "/") else path.lstrip("/")
+            # No path traversal.
+            target = (STATIC_DIR / rel).resolve()
+            if not str(target).startswith(str(STATIC_DIR.resolve())):
+                self._json_error(403, "Forbidden")
+                return
+            if not target.is_file():
+                self.send_error(404, "Not found")
+                return
+            data = target.read_bytes()
+            ctype = _content_type(target.suffix)
+            self._send(200, data, content_type=ctype)
+
+    server = ThreadingHTTPServer((host, port), Handler)
+    server.ctx = ctx  # type: ignore[attr-defined]
+    return server
+
+
+def _content_type(suffix: str) -> str:
+    return {
+        ".html": "text/html; charset=utf-8",
+        ".css": "text/css; charset=utf-8",
+        ".js": "application/javascript; charset=utf-8",
+        ".svg": "image/svg+xml",
+        ".json": "application/json",
+        ".ico": "image/x-icon",
+    }.get(suffix.lower(), "application/octet-stream")
+
+
+def serve(
+    config_path: str | Path | None = None,
+    *,
+    host: str = "127.0.0.1",
+    port: int = 0,
+    open_browser: bool = True,
+) -> int:
+    """Start the UI server, print the URL, optionally open a browser. Blocks.
+
+    `serve_forever` runs on a daemon thread so Ctrl-C can interrupt the main
+    thread and call `shutdown()` from *another* thread (required by
+    `socketserver.BaseServer.shutdown`, which otherwise deadlocks).
+    """
+    from flashcards.config import DEFAULT_CONFIG_PATH
+
+    path = Path(config_path) if config_path else DEFAULT_CONFIG_PATH.expanduser()
+    if not path.is_file():
+        # Create defaults so the UI has something to edit on first launch.
+        from flashcards.settings import ensure_user_config
+        ensure_user_config(path)
+
+    server = create_server(path, host=host, port=port)
+    bound_host, bound_port = server.server_address[:2]
+    url = f"http://{bound_host}:{bound_port}/"
+    print(f"Flashcards UI: {url}", flush=True)
+    print("Press Ctrl-C to stop.", flush=True)
+    if open_browser:
+        try:
+            webbrowser.open(url)
+        except Exception:
+            pass
+
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        while thread.is_alive():
+            thread.join(timeout=0.5)
+    except KeyboardInterrupt:
+        print("\nStopping.", flush=True)
+    finally:
+        server.shutdown()
+        thread.join(timeout=2)
+        server.server_close()
+    return 0

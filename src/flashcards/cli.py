@@ -1,5 +1,5 @@
 """flashcards CLI: check | sync | export-csv | mark-imported | migrate,
-plus the settings surface: config | decks | logs."""
+plus the settings surface: config | decks | logs | ui."""
 
 from __future__ import annotations
 
@@ -123,6 +123,13 @@ def build_parser() -> argparse.ArgumentParser:
     log_filter = p_logs.add_mutually_exclusive_group()
     log_filter.add_argument("--skip", action="store_true", help="only SKIP lines")
     log_filter.add_argument("--error", action="store_true", help="only ERROR lines")
+
+    p_ui = sub.add_parser("ui", parents=[common],
+                          help="open the local web control panel")
+    p_ui.add_argument("--port", type=int, default=0,
+                      help="port to bind (default: ephemeral)")
+    p_ui.add_argument("--no-browser", action="store_true",
+                      help="print the URL but do not open a browser")
 
     return parser
 
@@ -258,6 +265,13 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_decks(args, config)
         if args.command == "logs":
             return cmd_logs(args, config)
+        if args.command == "ui":
+            from .webui.server import serve
+            return serve(
+                args.config,
+                port=args.port,
+                open_browser=not args.no_browser,
+            )
 
         path = resolve_source(args.file, config)
 

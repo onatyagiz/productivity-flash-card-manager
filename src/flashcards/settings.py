@@ -37,6 +37,10 @@ class SettingsError(Exception):
     """A settings operation the user can fix — shown verbatim in the UI."""
 
 
+class PickCancelled(SettingsError):
+    """The user dismissed the native file picker without choosing a file."""
+
+
 # --------------------------------------------------------------------- config
 
 def ensure_user_config(config_path: str | Path | None = None, *,
@@ -263,3 +267,98 @@ def start_anki(*, ping: Callable[[], object] | None = None,
         f"AnkiConnect. Check that the AnkiConnect add-on is installed.",
         launched=True,
     )
+
+
+# --------------------------------------------------------------- file picker
+
+def _escape_as(s: str) -> str:
+    return s.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def _default_folder(default_path: str | Path | None) -> Path | None:
+    if not default_path or not str(default_path).strip():
+        return None
+    folder = Path(default_path).expanduser()
+    if folder.is_file():
+        folder = folder.parent
+    return folder if folder.is_dir() else None
+
+
+def _run_osascript(script: str) -> str:
+    if PLATFORM != "darwin":
+        raise SettingsError(
+            f"Native file picking is only supported on macOS "
+            f"(this is {PLATFORM!r}). Paste the path into the text field instead."
+        )
+    try:
+        completed = subprocess.run(
+            ["osascript", "-e", script],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    except FileNotFoundError as e:
+        raise SettingsError(f"Could not run osascript: {e}") from e
+
+    if completed.returncode != 0:
+        err = (completed.stderr or completed.stdout or "").strip()
+        if "User canceled" in err or completed.returncode == 1:
+            raise PickCancelled("File selection cancelled.")
+        raise SettingsError(err or "File picker failed.")
+
+    path = completed.stdout.strip()
+    if not path:
+        raise PickCancelled("File selection cancelled.")
+    return path
+
+
+def pick_file(*, kind: str = "markdown",
+              default_path: str | Path | None = None) -> str:
+    """Open a native file picker and return the chosen absolute path.
+
+    kind:
+      - ``markdown`` — open an existing Markdown/text file
+      - ``log`` — save-style dialog (path may not exist yet)
+
+    macOS only. Raises `PickCancelled` on dismiss, `SettingsError` otherwise.
+    """
+    folder = _default_folder(default_path)
+    default_clause = ""
+    if folder is not None:
+        default_clause = (
+            f'    set _default to POSIX file "{_escape_as(str(folder))}" as alias\n'
+        )
+
+    if kind == "markdown":
+        loc = " default location _default ¬\n" if folder else ""
+        script = f"""\
+tell application "SystemUIServer"
+    activate
+{default_clause}    set theFile to choose file with prompt "Select flashcards Markdown file" ¬
+{loc}        of type {{"public.plain-text", "net.daringfireball.markdown", "public.text"}} ¬
+        without multiple selections allowed
+    return POSIX path of theFile
+end tell
+"""
+    elif kind == "log":
+        loc = " default location _default ¬\n" if folder else ""
+        default_name = "flashcards.log"
+        if default_path and str(default_path).strip():
+            default_name = Path(default_path).expanduser().name or default_name
+        script = f"""\
+tell application "SystemUIServer"
+    activate
+{default_clause}    set theFile to choose file name with prompt "Choose log file location" ¬
+{loc}        default name "{_escape_as(default_name)}"
+    return POSIX path of theFile
+end tell
+"""
+    else:
+        raise SettingsError(f"Unknown pick kind {kind!r}. Use 'markdown' or 'log'.")
+
+    return _run_osascript(script)
+
+
+def pick_markdown_file(*, default_path: str | Path | None = None) -> str:
+    """Open a native picker for an existing Markdown source file."""
+    return pick_file(kind="markdown", default_path=default_path)
