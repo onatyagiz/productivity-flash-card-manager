@@ -19,6 +19,9 @@ DEFAULT_DECK_ALLOWLIST = [
     "English",
 ]
 
+VALID_UNKNOWN_DECK = ("error", "warn")
+VALID_LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
+
 
 class ConfigError(Exception):
     pass
@@ -67,6 +70,67 @@ def load_config(config_path: str | Path | None = None) -> Config:
             f"unknown_deck must be 'error' or 'warn', got {cfg.unknown_deck!r}"
         )
     return cfg
+
+
+def _toml_string(value: str) -> str:
+    """Render a TOML basic string. stdlib tomllib reads but never writes."""
+    escaped = (
+        value.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("\n", "\\n")
+        .replace("\t", "\\t")
+    )
+    return f'"{escaped}"'
+
+
+def _toml_string_array(values: list[str]) -> str:
+    return "[" + ", ".join(_toml_string(v) for v in values) + "]"
+
+
+def render_config(config: Config) -> str:
+    """Serialize a Config to TOML, in the same key order as config.example.toml."""
+    return (
+        "# flashcards configuration\n"
+        "# Written by the flashcards tool. Safe to edit by hand.\n"
+        "\n"
+        f"source_file = {_toml_string(config.source_file)}\n"
+        "\n"
+        f"anki_connect_url = {_toml_string(config.anki_connect_url)}\n"
+        "\n"
+        f"deck_allowlist = {_toml_string_array(config.deck_allowlist)}\n"
+        "\n"
+        '# "error" skips a card whose Deck is missing from the list above;\n'
+        '# "warn" imports it anyway and logs a warning.\n'
+        f"unknown_deck = {_toml_string(config.unknown_deck)}\n"
+        "\n"
+        "[logging]\n"
+        f"level = {_toml_string(config.log_level)}\n"
+        "# An empty string logs to stderr only.\n"
+        f"file = {_toml_string(config.log_file)}\n"
+    )
+
+
+def save_config(config: Config, config_path: str | Path | None = None) -> Path:
+    """Validate and write a Config as TOML. Returns the path written.
+
+    Validation happens before any filesystem work, so a rejected Config never
+    creates a partial file or damages an existing one.
+    """
+    if config.unknown_deck not in VALID_UNKNOWN_DECK:
+        raise ConfigError(
+            f"unknown_deck must be 'error' or 'warn', got {config.unknown_deck!r}"
+        )
+    if config.log_level not in VALID_LOG_LEVELS:
+        raise ConfigError(
+            f"logging level must be one of {', '.join(VALID_LOG_LEVELS)}, "
+            f"got {config.log_level!r}"
+        )
+
+    path = Path(config_path) if config_path is not None else DEFAULT_CONFIG_PATH
+    path = path.expanduser()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(render_config(config), encoding="utf-8")
+    return path
 
 
 def resolve_source(cli_file: str | None, config: Config,
