@@ -1,0 +1,109 @@
+# productivity-flash-cards
+
+CLI that turns Q/A entries in a Markdown file into Anki cards, via AnkiConnect (primary) or CSV export (fallback). Designed for a continuously growing file that agents append to; every run imports only the cards that haven't been imported yet.
+
+## Install
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -e ".[dev]"
+.venv/bin/flashcards --help
+```
+
+Requires Python 3.11+. For the `sync` command, Anki must be running with the [AnkiConnect](https://ankiweb.net/shared/info/2055492159) add-on installed.
+
+## Card format
+
+```markdown
+**Q:** What is a Pull Request (PR)?
+**A:** A formal request to merge commits from one branch into another.
+* **Category:** Git
+* **Deck:** Software Engineering
+* **Added:** 2026-07-25
+* **Imported:**
+```
+
+- `Q`/`A` → Anki Front/Back (Basic note type). Answers may span multiple lines.
+- `Category` → an Anki tag (spaces become underscores: `Data Engineering` → `Data_Engineering`).
+- `Deck` → the Anki deck; must be in the configured allowlist.
+- `Imported` empty → card is pending; a date means it's already in Anki and will be skipped.
+
+## Configuration
+
+Copy `config.example.toml` to `~/.config/flashcards/config.toml` (or pass `--config PATH`):
+
+```toml
+source_file = "~/.claude/personal/new-concepts.md"
+anki_connect_url = "http://127.0.0.1:8765"
+deck_allowlist = ["Software Engineering", "Psychology", "History", "Politics"]
+unknown_deck = "error"   # or "warn"
+
+[logging]
+level = "INFO"
+file = ""                # optional log file path
+```
+
+The source file is resolved in this order: `--file` flag → `source_file` in config → `FLASHCARDS_SOURCE` env var.
+
+## Commands
+
+All commands accept `--file/-f`, `--config`, `-v` (DEBUG logging), `-q` (warnings only).
+
+```bash
+# Validate the file without touching anything
+flashcards check
+
+# Launch Anki (macOS) and wait until AnkiConnect is ready
+scripts/start-anki.sh          # optional timeout in seconds, default 60
+
+# Preview, then import pending cards via AnkiConnect (writes Imported dates back)
+flashcards sync --dry-run
+flashcards sync
+
+# CSV fallback when Anki isn't running (does NOT mark cards as imported)
+flashcards export-csv -o pending.csv
+# ... import pending.csv in Anki (File → Import), then:
+flashcards mark-imported --from-csv pending.csv
+
+# One-time backfill for legacy cards (fills empty Deck, adds Imported lines)
+flashcards migrate --deck "Software Engineering" --dry-run
+flashcards migrate --deck "Software Engineering"
+```
+
+### CSV import settings in Anki
+
+When importing the exported CSV: field 1 → Front, field 2 → Back, field 3 → Deck, field 4 → Tags. The first row is a header — enable "Field of first row is..." accordingly, and pick the Basic note type.
+
+## Typical workflow
+
+1. An agent appends new cards to the Markdown file over time.
+2. Run `scripts/start-anki.sh && flashcards sync` (or open Anki yourself first).
+3. Only pending cards are imported; their `Imported:` dates are written back.
+4. Re-running is a no-op until new cards appear.
+
+Failures are per-card: a card that Anki rejects stays pending and is retried next run. A card that already exists in Anki (duplicate Front) is skipped and marked imported.
+
+## First-time setup for an existing file
+
+```bash
+cp ~/.claude/personal/new-concepts.md ~/.claude/personal/new-concepts.md.bak
+flashcards migrate --deck "Software Engineering"   # backfill Deck + Imported
+flashcards check                                    # should report 0 errors
+flashcards sync --dry-run                           # preview
+flashcards sync                                     # import for real
+```
+
+## Troubleshooting
+
+- **Invalid cards no longer block the whole sync.** Bad pending cards are skipped and left unmarked; good ones still import. Each skip is logged as `SKIP line N | question | reason` on stderr and in the log file (default `~/.local/state/flashcards/flashcards.log`). Exit code is `1` if any were skipped or failed.
+- `Cannot reach AnkiConnect` — Anki isn't running or the add-on isn't installed. Use `export-csv` as a fallback, or `scripts/start-anki.sh` first.
+- `flashcards check` still lists every schema/allowlist problem without importing anything.
+- Set `logging.file = ""` in config to disable the log file (stderr only).
+
+## Development
+
+```bash
+.venv/bin/python -m pytest    # 74 tests, no live Anki needed
+```
+
+Layout: `src/flashcards/` — `parser` (Markdown → cards), `validator` (schema + allowlist), `writeback` (surgical `Imported:` edits), `anki` (AnkiConnect client), `sync` / `csv_io` / `migrate` (commands), `cli` (argparse wiring).

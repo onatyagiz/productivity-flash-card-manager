@@ -1,0 +1,16 @@
+# Copy to ~/.config/flashcards/config.toml and edit.
+
+# Default source Markdown file (overridden by --file or FLASHCARDS_SOURCE env var)
+source_file = "~/.claude/personal/new-concepts.md"
+
+anki_connect_url = "http://127.0.0.1:8765"
+
+deck_allowlist = ["Software Engineering", "Psychology", "History", "Politics", "Mathematics", "English"]
+
+# What to do when a card's Deck is not in the allowlist: "error" or "warn"
+unknown_deck = "error"
+
+[logging]
+level = "INFO"   # DEBUG | INFO | WARNING | ERROR
+# Default path used if omitted; set file = "" to log to stderr only.
+file = "~/.local/state/flashcards/flashcards.log"
