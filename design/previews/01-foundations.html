@@ -1,0 +1,67 @@
+<!-- @dsCard group="Foundations" -->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Foundations — colour, type, spacing</title>
+  <link rel="stylesheet" href="../styles/app.css">
+  <style>
+    .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--s3); }
+    .sw__chip { height: 46px; border: 1px solid var(--border); border-radius: var(--r); }
+    .sw__name { margin-top: 5px; font-size: 12px; font-family: var(--mono); color: var(--text-dim); }
+    .scale-row { display: flex; align-items: baseline; gap: var(--s3); padding: 5px 0; }
+    .scale-row__tag { width: 120px; font-size: 12px; font-family: var(--mono); color: var(--text-dim); }
+    .space-bar { height: 14px; background: var(--accent); border-radius: 2px; }
+  </style>
+</head>
+<body>
+<div class="dsc">
+  <div class="dsc__label">Colour — semantic tokens, light &amp; dark</div>
+  <div class="card stack">
+    <div class="swatches">
+      <div><div class="sw__chip" style="background:var(--bg)"></div><div class="sw__name">--bg</div></div>
+      <div><div class="sw__chip" style="background:var(--surface)"></div><div class="sw__name">--surface</div></div>
+      <div><div class="sw__chip" style="background:var(--surface-2)"></div><div class="sw__name">--surface-2</div></div>
+      <div><div class="sw__chip" style="background:var(--border)"></div><div class="sw__name">--border</div></div>
+      <div><div class="sw__chip" style="background:var(--accent)"></div><div class="sw__name">--accent</div></div>
+      <div><div class="sw__chip" style="background:var(--ok)"></div><div class="sw__name">--ok</div></div>
+      <div><div class="sw__chip" style="background:var(--warn)"></div><div class="sw__name">--warn</div></div>
+      <div><div class="sw__chip" style="background:var(--err)"></div><div class="sw__name">--err</div></div>
+    </div>
+    <p class="field__hint">
+      Every colour is a variable redefined under <code>prefers-color-scheme: dark</code>.
+      Components never hard-code a hex value, so dark mode needs no component changes.
+      <strong>--ok / --warn / --err</strong> map to the three run outcomes: clean, synced-with-skips, hard failure.
+    </p>
+  </div>
+</div>
+
+<div class="dsc">
+  <div class="dsc__label">Type</div>
+  <div class="card">
+    <div class="scale-row"><span class="scale-row__tag">h2 / 15 / 600</span><h2>Deck allowlist</h2></div>
+    <div class="scale-row"><span class="scale-row__tag">h3 / 13 / caps</span><h3>Run output</h3></div>
+    <div class="scale-row"><span class="scale-row__tag">body / 14</span><span>Import pending cards via AnkiConnect.</span></div>
+    <div class="scale-row"><span class="scale-row__tag">hint / 12.5</span><span class="field__hint">Empty means stderr only.</span></div>
+    <div class="scale-row"><span class="scale-row__tag">mono / 12.5</span><code>~/.config/flashcards/config.toml</code></div>
+    <p class="field__hint">
+      One sans stack (system UI) and one mono stack. Mono is reserved for things the user could type or paste:
+      paths, deck names, log lines, URLs.
+    </p>
+  </div>
+</div>
+
+<div class="dsc">
+  <div class="dsc__label">Spacing — 4px base</div>
+  <div class="card">
+    <div class="scale-row"><span class="scale-row__tag">--s1 / 4</span><div class="space-bar" style="width:4px"></div></div>
+    <div class="scale-row"><span class="scale-row__tag">--s2 / 8</span><div class="space-bar" style="width:8px"></div></div>
+    <div class="scale-row"><span class="scale-row__tag">--s3 / 12</span><div class="space-bar" style="width:12px"></div></div>
+    <div class="scale-row"><span class="scale-row__tag">--s4 / 16</span><div class="space-bar" style="width:16px"></div></div>
+    <div class="scale-row"><span class="scale-row__tag">--s5 / 24</span><div class="space-bar" style="width:24px"></div></div>
+    <div class="scale-row"><span class="scale-row__tag">--s6 / 32</span><div class="space-bar" style="width:32px"></div></div>
+  </div>
+</div>
+</body>
+</html>

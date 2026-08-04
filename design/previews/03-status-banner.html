@@ -1,0 +1,78 @@
+<!-- @dsCard group="Run" -->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Status banner — the three run outcomes</title>
+  <link rel="stylesheet" href="../styles/app.css">
+</head>
+<body>
+
+<div class="dsc">
+  <div class="dsc__label">Clean run — exit 0</div>
+  <div class="banner banner--ok">
+    <div class="banner__body">
+      <div class="banner__title">Sync complete</div>
+      <div class="banner__detail mono">parsed=312 pending=14 added=14 failed=0 skipped=0 skipped_invalid=0</div>
+    </div>
+  </div>
+</div>
+
+<div class="dsc">
+  <div class="dsc__label">Synced with skips — exit 1, but work got done</div>
+  <div class="banner banner--warn">
+    <div class="banner__body">
+      <div class="banner__title">Synced with 3 skipped cards</div>
+      <div class="banner__detail mono">parsed=312 pending=14 added=11 failed=0 skipped=0 skipped_invalid=3</div>
+      <div class="banner__detail">
+        Skipped cards were left unmarked, so they retry on the next sync. See the Logs tab.
+      </div>
+    </div>
+    <button class="btn btn--sm">View skips</button>
+  </div>
+</div>
+
+<div class="dsc">
+  <div class="dsc__label">Hard failure — nothing was written</div>
+  <div class="banner banner--err">
+    <div class="banner__body">
+      <div class="banner__title">Sync failed — AnkiConnect not reachable</div>
+      <div class="banner__detail mono">POST http://127.0.0.1:8765 — connection refused</div>
+      <div class="banner__detail">No cards were imported and no Imported dates were written.</div>
+    </div>
+    <button class="btn btn--sm btn--primary">Start Anki</button>
+  </div>
+</div>
+
+<div class="dsc">
+  <div class="dsc__label">Unknown deck — actionable, offers the exact fix (plan line 244)</div>
+  <div class="banner banner--warn">
+    <div class="banner__body">
+      <div class="banner__title">3 cards skipped: deck 'English' is not on the allowlist</div>
+      <div class="banner__detail">Add it to the allowlist and those cards import on the next sync.</div>
+    </div>
+    <button class="btn btn--sm btn--primary">Add 'English' to allowlist</button>
+  </div>
+</div>
+
+<div class="dsc">
+  <div class="dsc__label">Nothing to do</div>
+  <div class="banner">
+    <div class="banner__body">
+      <div class="banner__title">No pending cards — nothing to do</div>
+      <div class="banner__detail mono">parsed=312 pending=0 added=0 failed=0 skipped=0 skipped_invalid=0</div>
+    </div>
+  </div>
+</div>
+
+<div class="dsc">
+  <p class="field__hint">
+    Three colours, three outcomes — matching the plan's requirement (line 103) to distinguish
+    ok / synced-with-skips / hard failure. Warn and error banners carry the single next action
+    as a button, so the fix never requires the Terminal.
+  </p>
+</div>
+
+</body>
+</html>

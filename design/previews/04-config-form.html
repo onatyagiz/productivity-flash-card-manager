@@ -1,0 +1,131 @@
+<!-- @dsCard group="Panels" -->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Config panel — 1:1 with the Config dataclass</title>
+  <link rel="stylesheet" href="../styles/app.css">
+</head>
+<body>
+
+<div class="dsc">
+  <div class="dsc__label">Config — clean state</div>
+  <div class="panel stack">
+
+    <div class="card stack">
+      <div class="card__head">
+        <h2>Source</h2>
+      </div>
+
+      <div class="field">
+        <label class="field__label" for="src">Source file</label>
+        <input class="input input--mono" id="src" value="~/Documents/notes/flashcards.md">
+        <span class="field__hint">
+          The Markdown file holding your Q/A cards. Type or paste an absolute path —
+          browsers cannot read a real path from a file picker.
+        </span>
+      </div>
+
+      <div class="field">
+        <label class="field__label" for="url">AnkiConnect URL</label>
+        <input class="input input--mono" id="url" value="http://127.0.0.1:8765">
+        <span class="field__hint">Default is the AnkiConnect add-on's own default.</span>
+      </div>
+    </div>
+
+    <div class="card stack">
+      <div class="card__head"><h2>Behaviour</h2></div>
+
+      <div class="field">
+        <label class="field__label" for="unk">Unknown deck</label>
+        <select class="select" id="unk">
+          <option value="error" selected>error — skip the card and report it</option>
+          <option value="warn">warn — import anyway, log a warning</option>
+        </select>
+        <span class="field__hint">
+          What to do when a card names a deck that is not on the allowlist.
+        </span>
+      </div>
+    </div>
+
+    <div class="card stack">
+      <div class="card__head"><h2>Logging</h2></div>
+
+      <div class="field">
+        <label class="field__label" for="lvl">Level</label>
+        <select class="select" id="lvl">
+          <option>DEBUG</option>
+          <option selected>INFO</option>
+          <option>WARNING</option>
+          <option>ERROR</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label class="field__label" for="lfile">Log file</label>
+        <input class="input input--mono" id="lfile" value="~/.local/state/flashcards/flashcards.log">
+        <span class="field__hint">Leave empty for stderr only — the Logs tab then has nothing to tail.</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="field">
+        <label class="field__label" for="cpath">Config file in use</label>
+        <input class="input input--mono" id="cpath" value="~/.config/flashcards/config.toml" readonly>
+        <span class="field__hint">Read-only. Change it with <code>flashcards --config</code>.</span>
+      </div>
+    </div>
+
+    <div class="row row--between">
+      <button class="btn btn--ghost">Reset to defaults</button>
+      <div class="row">
+        <button class="btn">Open config folder</button>
+        <button class="btn btn--primary" disabled>Saved</button>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<div class="dsc">
+  <div class="dsc__label">Dirty state + inline validation</div>
+  <div class="panel stack">
+
+    <div class="banner banner--warn">
+      <div class="banner__body">
+        <div class="banner__title">Unsaved changes</div>
+        <div class="banner__detail">Runs use the config on disk. Save before running Sync.</div>
+      </div>
+    </div>
+
+    <div class="card stack">
+      <div class="field">
+        <label class="field__label" for="src2"><span class="dot"></span> Source file</label>
+        <input class="input input--mono input--invalid" id="src2" value="~/Documents/notes/flashcard.md"
+               aria-invalid="true" aria-describedby="src2err">
+        <span class="field__error" id="src2err">No such file. Check the path — did you mean <code>flashcards.md</code>?</span>
+      </div>
+
+      <div class="field">
+        <label class="field__label" for="url2"><span class="dot"></span> AnkiConnect URL</label>
+        <input class="input input--mono input--invalid" id="url2" value="127.0.0.1:8765"
+               aria-invalid="true" aria-describedby="url2err">
+        <span class="field__error" id="url2err">Must include a scheme, e.g. <code>http://127.0.0.1:8765</code></span>
+      </div>
+    </div>
+
+    <div class="row row--between">
+      <button class="btn btn--ghost">Discard changes</button>
+      <button class="btn btn--primary" disabled title="Fix the two errors above first">Save</button>
+    </div>
+
+    <p class="field__hint">
+      A dot marks each changed field so you can see what you touched. Validation happens server-side on
+      <code>PUT /api/config</code> too — the disabled Save button is convenience, not the guard.
+    </p>
+  </div>
+</div>
+
+</body>
+</html>

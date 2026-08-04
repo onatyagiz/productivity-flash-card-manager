@@ -1,0 +1,109 @@
+<!-- @dsCard group="Panels" -->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Logs panel — run output and log tail</title>
+  <link rel="stylesheet" href="../styles/app.css">
+</head>
+<body>
+
+<div class="dsc">
+  <div class="dsc__label">Logs — last run output, then the tailed log file</div>
+  <div class="panel stack">
+
+    <div class="card stack">
+      <div class="card__head">
+        <h2>Logs</h2>
+        <div class="row">
+          <button class="btn btn--sm">Refresh</button>
+          <button class="btn btn--sm">Copy</button>
+          <button class="btn btn--sm">Open in editor</button>
+          <button class="btn btn--sm btn--danger">Clear log</button>
+        </div>
+      </div>
+
+      <div class="filterbar row row--between">
+        <div class="segmented" role="group" aria-label="Filter log lines">
+          <button class="segmented__btn" aria-pressed="true">All</button>
+          <button class="segmented__btn" aria-pressed="false">SKIP</button>
+          <button class="segmented__btn" aria-pressed="false">ERROR</button>
+        </div>
+        <div class="row">
+          <label class="field__hint" for="lim">Last</label>
+          <select class="select" id="lim" style="width:auto">
+            <option>100</option><option selected>200</option><option>500</option><option>2000</option>
+          </select>
+          <span class="field__hint">lines</span>
+        </div>
+      </div>
+
+      <span class="field__hint mono">~/.local/state/flashcards/flashcards.log</span>
+
+      <pre class="logpane"><span class="logpane__section">— Run: sync — finished 16:24:07, exit 1 —</span><span class="log-line">2026-08-04 16:24:03 INFO Source file: /Users/yagizonat/Documents/notes/flashcards.md</span>
+<span class="log-line log-line--skip">2026-08-04 16:24:04 WARNING Skipping 3 invalid pending card(s) during sync (left unmarked for a later fix):</span>
+<span class="log-line log-line--skip">2026-08-04 16:24:04 WARNING SKIP line 142 | What is a monad? | 'card at line 142': deck 'English' not in allowlist ['Mathematics', 'Programming']</span>
+<span class="log-line log-line--skip">2026-08-04 16:24:04 WARNING SKIP line 168 | Define heteroscedasticity | 'card at line 168': deck 'Statistics' not in allowlist ['Mathematics', 'Programming']</span>
+<span class="log-line log-line--skip">2026-08-04 16:24:04 WARNING SKIP line 201 | What does 'ubiquitous' mean? | 'card at line 201': missing Category</span>
+<span class="log-line">2026-08-04 16:24:07 INFO Sync complete: parsed=312 pending=14 added=11 failed=0 skipped=0 skipped_invalid=3</span>
+<span class="logpane__section">— Earlier —</span><span class="log-line">2026-08-04 09:12:55 INFO Sync complete: parsed=298 pending=0 added=0 failed=0 skipped=0 skipped_invalid=0</span>
+<span class="log-line log-line--error">2026-08-03 22:41:10 ERROR AnkiConnect request failed: connection refused (http://127.0.0.1:8765)</span></pre>
+
+      <p class="field__hint">
+        One pane, two sections (plan line 123): the last run's output on top, the tailed file below,
+        divided by a labelled rule rather than a second scroll area.
+      </p>
+    </div>
+  </div>
+</div>
+
+<div class="dsc">
+  <div class="dsc__label">SKIP filter — the fix-my-cards view</div>
+  <div class="panel">
+    <div class="card stack">
+      <div class="segmented" role="group" aria-label="Filter log lines" style="align-self:flex-start">
+        <button class="segmented__btn" aria-pressed="false">All</button>
+        <button class="segmented__btn" aria-pressed="true">SKIP</button>
+        <button class="segmented__btn" aria-pressed="false">ERROR</button>
+      </div>
+      <pre class="logpane"><span class="log-line log-line--skip">2026-08-04 16:24:04 WARNING SKIP line 142 | What is a monad? | 'card at line 142': deck 'English' not in allowlist ['Mathematics', 'Programming']</span>
+<span class="log-line log-line--skip">2026-08-04 16:24:04 WARNING SKIP line 168 | Define heteroscedasticity | 'card at line 168': deck 'Statistics' not in allowlist ['Mathematics', 'Programming']</span>
+<span class="log-line log-line--skip">2026-08-04 16:24:04 WARNING SKIP line 201 | What does 'ubiquitous' mean? | 'card at line 201': missing Category</span></pre>
+      <div class="banner banner--warn">
+        <div class="banner__body">
+          <div class="banner__title">2 of these skips are unknown decks</div>
+          <div class="banner__detail">'English' and 'Statistics' are used in your source but not allowlisted.</div>
+        </div>
+        <button class="btn btn--sm btn--primary">Add both</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="dsc">
+  <div class="dsc__label">Empty and disabled states</div>
+  <div class="panel stack">
+    <div class="card">
+      <div class="empty">
+        No log file yet.<br>
+        <span class="field__hint">It is created on the first run that logs anything.</span>
+      </div>
+    </div>
+    <div class="card">
+      <div class="empty">
+        Logging to file is turned off.<br>
+        <span class="field__hint">Set a path in <strong>Config → Log file</strong> to keep SKIP lines after the window closes.</span>
+      </div>
+    </div>
+    <div class="card">
+      <div class="empty">
+        No lines match <strong>ERROR</strong> in the last 200 lines.<br>
+        <span class="field__hint">Try a larger limit or switch the filter to All.</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

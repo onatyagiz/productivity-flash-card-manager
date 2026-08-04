@@ -1,124 +1,140 @@
 # Development plan: settings / logs / decks UI
 
 **Date:** 2026-08-04  
-**Status:** Draft — do not implement until GitHub repo exists and this plan is approved  
+**Status:** Ready for approval — then implement on `feature/settings-ui`  
+**Amended:** 2026-08-04 — GUI toolkit changed from tkinter to a local web UI designed in Claude Design. See Locked decisions.  
+**Repo:** https://github.com/onatyagiz/productivity-flash-card-manager  
 **Depends on:** existing CLI (`check`, `sync`, `export-csv`, …) and skip-and-continue logging
 
 ---
 
 ## Goal
 
-A basic interface to:
+A basic interface so day-to-day use does not require the Terminal or hand-editing TOML:
 
-1. **Run the program** — check, sync (incl. dry-run), start Anki if needed, export-csv / mark-imported / migrate as secondary actions
-2. **Edit configuration** (source file, AnkiConnect URL, logging, unknown-deck policy)
-3. **Access logs** (especially `SKIP` lines from invalid pending cards)
-4. **Add / remove allowlisted decks** (the practical “new categories” problem)
+1. **Run** — Check, Sync, Sync dry-run, Start Anki (primary); Export CSV / Mark imported / Migrate (secondary)
+2. **Edit config** — source file, AnkiConnect URL, logging, unknown-deck policy
+3. **View logs** — especially `SKIP` lines from invalid pending cards
+4. **Manage deck allowlist** — add / remove decks (what “new categories” meant in practice)
 
-without depending on the Terminal for day-to-day use, and without hand-editing TOML.
-
-The settings/logs/decks panels exist to support that run loop: configure → fix allowlist → run sync → inspect skips in the log → fix → re-run.
+Typical loop: configure → fix allowlist → run sync → inspect skips → fix → re-run.
 
 ---
 
-## Naming clarification
+## Locked decisions
 
-| Term in Markdown / Anki | Meaning today | UI treatment in this plan |
+| Question | Decision |
+|---|---|
+| “New categories” means? | **Deck allowlist** only. Markdown `Category:` tags stay free-form; no tag UI in v1. |
+| Surface order | **Settings backend → CLI → local web UI.** Shared `settings` module; UI is a thin shell. |
+| Run bar (v1 primary) | **Check / Sync / Sync dry-run / Start Anki.** Export CSV, Mark imported, Migrate live under a secondary “More…” menu (or CLI-only until polish). |
+| Config path | Keep `~/.config/flashcards/config.toml`. |
+| GUI toolkit | **Local web UI** — stdlib `http.server.ThreadingHTTPServer` + JSON API + vanilla HTML/CSS/JS. Still zero new deps. **Amended 2026-08-04; supersedes the earlier tkinter decision.** |
+| Design system | Components authored and reviewed in **Claude Design** (`claude.ai/design`), synced into `src/flashcards/webui/`. |
+| Binding | `127.0.0.1` on an ephemeral port, single user, no auth. Never `0.0.0.0`. |
+| TOML write | Hand-write serializer in `config.py` (stdlib `tomllib` is read-only). No `tomli-w`. |
+| Entry points | `flashcards` gains `config` / `decks` / `logs` / `ui`. Optional console script `flashcards-ui` → same `ui` command. |
+
+---
+
+## Naming
+
+| Term | Meaning today | v1 UI |
 |---|---|---|
-| **Deck** | Broad Anki deck; must be on `deck_allowlist` | **Primary:** list / add / remove |
-| **Category** | Free-form topic → Anki tag | **Out of scope v1** (no allowlist; agents invent freely) |
-
-“Adding new categories” in the user request is interpreted as **managing the deck allowlist** (e.g. adding `English`, `Mathematics`). A Category/tag dictionary can be a later optional milestone if needed.
+| **Deck** | Anki deck; must be on `deck_allowlist` | List / add / remove / suggest-from-pending |
+| **Category** | Free-form topic → Anki tag | Out of scope |
 
 ---
 
 ## Non-goals (v1)
 
-- Full Markdown card editor
+- Markdown card editor
 - Anki browser / review UI
 - Auto-allowlisting unknown decks without user action
-- Web app / remote access
-- Fancy visual design system
+- Remote access, multi-user, or auth (server binds `127.0.0.1` only)
+- Build step, bundler, or frontend framework (hand-written HTML/CSS/JS only)
+- Category/tag dictionary
+- Cross-platform Start Anki (script is macOS `open -a Anki` today; GUI calls it and surfaces failures clearly)
 
 ---
 
-## Current gaps
+## Current gaps (codebase)
 
 | Need | Today |
 |---|---|
-| Config | `load_config` is read-only; no `save_config`. User may never have `~/.config/flashcards/config.toml`. |
-| Logs | Written to stderr + default `~/.local/state/flashcards/flashcards.log`; no viewer. |
-| New decks | Edit TOML or change `DEFAULT_DECK_ALLOWLIST` in code. |
-| Categories/tags | Already free-form in Markdown; no registry. |
+| Config write | `load_config` only; missing file → in-memory defaults, never persisted |
+| Logs | stderr + default `~/.local/state/flashcards/flashcards.log`; no viewer |
+| New decks | Edit TOML or change `DEFAULT_DECK_ALLOWLIST` in code |
+| CLI source requirement | `main()` always calls `resolve_source` — **blocks** pure config/decks/logs commands; refactor so only Run commands need a source file |
+| Start Anki | `scripts/start-anki.sh` only; not wired into CLI/Python |
 
-**Prerequisite for any UI:** config **write** (serialize `Config` → TOML) and create a real config file on first save / `config init`.
+**Prerequisite:** config **write** (`save_config`) + `ensure_user_config` / `config init`.
 
 ---
 
-## Approach options
+## Approach
 
 | | Form | Pros | Cons |
 |---|---|---|---|
-| **A** | CLI subcommands (`config`, `logs`, `decks`) | Fits existing tool; no GUI deps; scriptable | Less visual |
-| **B** | Small **tkinter** window (stdlib) | True UI; zero new deps | Plain macOS look; more UI code |
-| **C** | Local web page | Nice layout, easy log scrolling | New deps + server lifecycle |
+| **A** | CLI (`config`, `logs`, `decks`) | Fits existing tool; testable; scriptable | Less visual |
+| **B** | Local web UI (stdlib `http.server`) | Real layout control; design system lives in Claude Design; zero new deps | Server lifecycle; browser tab, not a native window |
+| **C** | tkinter | Native window; no browser | Plain look; layout limits — **superseded 2026-08-04** |
 
-**Recommendation:** **A then B** — build a shared **settings API layer** + CLI first (testable), then a thin tkinter shell that calls the same functions.
-
-If only one surface is shipped: **B** on top of the same `settings` module is enough.
+**Ship A then B** on one `flashcards.settings` API. If time is short after backend+CLI, the web UI alone on that API still meets the goal.
 
 ---
 
 ## Product surface (v1)
 
-### 0. Run (primary)
+### Run (primary)
 
-Always visible (toolbar / top bar / dedicated **Run** tab — pick one layout in Milestone 3):
+Layout: persistent **top Run bar** + tabbed panes below (`Config | Decks | Logs`). Run stays visible on every tab.
 
 | Action | Behaviour |
 |---|---|
-| **Check** | Validate source file; show counts + errors/warnings in an output pane |
-| **Sync** | Import pending via AnkiConnect; show summary (`added` / `skipped_invalid` / `failed`) |
-| **Sync (dry-run)** | Same as sync with no Anki writes / no `Imported` write-back |
-| **Start Anki** | Invoke `scripts/start-anki.sh` (or equivalent) and wait until AnkiConnect is ready; disable Sync until ready or show status |
-| **Export CSV** | Optional secondary; pick output path |
-| **Mark imported** | Optional secondary; after manual CSV import |
+| **Check** | Validate source; show counts + errors/warnings in output pane |
+| **Sync** | Import pending via AnkiConnect; show `SyncResult.summary()` |
+| **Sync (dry-run)** | No Anki writes, no `Imported` write-back |
+| **Start Anki** | Run `scripts/start-anki.sh` (resolve path relative to package/repo); show stdout/stderr; disable Sync or show “AnkiConnect not ready” until success/timeout |
+| **Export CSV** / **Mark imported** / **Migrate** | Secondary menu; same behaviour as CLI |
 
-Run behaviour rules:
+Run rules:
 
-- Use the **currently loaded config** (and warn if there are unsaved form edits).
-- Stream or append command output into the **Logs / Output** pane so the user sees the same lines as the CLI.
-- Disable Run buttons while a command is in flight; run long work off the UI thread (tkinter: background thread + `after()` to refresh the pane).
-- Exit / result status shown clearly (e.g. success vs “synced with skips”).
+- Use the **currently loaded (saved) config**. If the Config form has unsaved edits, warn and require Save or Discard before Run.
+- Append command output to the **Logs / Output** pane (same lines as CLI logging).
+- Disable Run buttons while a command is in flight. The server runs the command on a worker thread and the page polls `GET /api/run/status` until it reports done.
+- Surface exit status clearly (ok vs “synced with skips” vs hard failure).
 
-### 1. Configuration
+### Config
 
-Editable fields (map 1:1 to current config):
+Editable (1:1 with `Config`):
 
-- `source_file` (path text / browse)
+- `source_file` (text + browse)
 - `anki_connect_url`
 - `unknown_deck` (`error` \| `warn`)
-- `logging.level`
+- `logging.level` (`DEBUG` \| `INFO` \| `WARNING` \| `ERROR`)
 - `logging.file` (empty = stderr only)
-- Path to config file in use (read-only label)
+- Config path in use (read-only)
 
-Actions: **Save**, **Reset to defaults**, **Open config folder**.
+Actions: **Save**, **Reset to defaults** (in-memory; Save to persist), **Open config folder**.
 
-### 2. Logs / output
+### Logs / output
 
-- Show path of active log file
-- Tail last N lines (default 200); optional auto-refresh later
-- Filter: All / `SKIP` only / `ERROR` only
-- Live pane also shows output from the last **Run** action
-- **Open in default editor**, **Clear log** (with confirm), **Copy**, **Refresh**
+- Active log file path
+- Tail last N lines (default **200**)
+- Filters: All / `SKIP` only / `ERROR` only
+- Same pane shows last **Run** output (clearly labeled or sectioned)
+- Actions: **Refresh**, **Open in editor**, **Copy**, **Clear log** (confirm)
 
-### 3. Decks (allowlist)
+Auto-follow / live tail: defer past v1 unless trivial.
 
-- List current `deck_allowlist`
-- **Add** deck (reject empty / duplicates)
+### Decks (allowlist)
+
+- List `deck_allowlist`
+- **Add** (reject empty / duplicates — clear error, not silent no-op)
 - **Remove** (confirm)
-- Optional: **Suggest from pending cards** — scan source Markdown for `Deck:` values not in the allowlist (the `English` class of problem)
-- After adding a suggested deck, user can immediately hit **Sync** again
+- **Suggest from pending** — scan source Markdown for distinct `Deck:` values not in the allowlist; multi-select add
+- After add → user can Sync again immediately
 
 ---
 
@@ -126,36 +142,47 @@ Actions: **Save**, **Reset to defaults**, **Open config folder**.
 
 ```text
 ┌──────────────────────────────────────┐
-│  CLI  and/or  tkinter                │
-│  Run bar: Check / Sync / Start Anki  │
+│  browser @ 127.0.0.1  (`flashcards   │
+│  ui` starts it)   +   CLI            │
+│  Run: Check / Sync / Start Anki      │
+└──────────────────┬───────────────────┘
+                   ▼  JSON over HTTP
+┌──────────────────────────────────────┐
+│  flashcards.webui  (stdlib server)   │
+│  static files + /api/* endpoints     │
 └──────────────────┬───────────────────┘
                    ▼
 ┌──────────────────────────────────────┐
 │  flashcards.settings                 │
-│  load / save config, decks, logs     │
+│  save / ensure config, decks, logs   │
+│  start_anki() helper                 │
 ├──────────────────────────────────────┤
 │  existing command layer (unchanged)  │
 │  check / sync / export-csv / …       │
-│  (+ start-anki helper)               │
 └──────────────────┬───────────────────┘
                    ▼
    config.toml + source.md + Anki + log file
 ```
 
-- No UI code in `sync.py` / `validator.py`.
-- GUI/CLI call `settings` for config/decks/logs, and call existing `run_sync` / `cmd_check` / etc. for Run actions (do not reimplement import logic in the UI).
+Rules:
 
-### New / changed modules
+- No UI logic in `sync.py` / `validator.py`.
+- Web UI / CLI call `settings` for config/decks/logs, and existing `run_sync` / `cmd_check` / etc. for Run.
+- `webui` contains **no** flashcard logic — it only translates HTTP to `settings` / command-layer calls.
+- Refactor `cli.main` so `config` / `decks` / `logs` / `ui` do **not** require a resolvable source file.
+
+### Modules
 
 | Piece | Role |
 |---|---|
-| `settings.py` | `save_config`, `ensure_user_config`, deck CRUD, `read_log_lines(...)` |
-| `config.py` | Keep `load_config`; add TOML dump (`tomllib` is read-only → hand-write TOML or optional `tomli-w`; prefer hand-write for zero runtime deps) |
-| `cli.py` | Subcommands: `config`, `decks`, `logs`, plus existing `check`/`sync`/…; optional `ui` |
-| `ui.py` | tkinter: Run controls + tabs Config / Decks / Logs |
-| `pyproject.toml` | Entry point `flashcards-ui` and/or `flashcards ui` |
+| `settings.py` | `ensure_user_config`, deck CRUD, `read_log_lines`, `suggest_unknown_decks`, `start_anki` |
+| `config.py` | Keep `load_config`; add `save_config` (hand-written TOML) |
+| `cli.py` | Subcommands `config`, `decks`, `logs`, `ui`; skip `resolve_source` for those |
+| `webui/server.py` | `ThreadingHTTPServer` on `127.0.0.1`, ephemeral port, opens browser; `/api/*` JSON handlers; run-job worker thread |
+| `webui/static/` | `app.css`, `app.js`, `index.html` — **synced from the Claude Design project** |
+| `pyproject.toml` | Ship `webui/static/*` as package data; optional `flashcards-ui` console script |
 
-Default paths (unchanged unless UI exposes them):
+Default paths (unchanged):
 
 - Config: `~/.config/flashcards/config.toml`
 - Log: `~/.local/state/flashcards/flashcards.log`
@@ -164,62 +191,93 @@ Default paths (unchanged unless UI exposes them):
 
 ## Task breakdown
 
-### Milestone 0 — Spec lock (before coding)
+### Milestone 0 — Spec lock
 
-- [ ] Confirm “categories” = **deck allowlist** (not Markdown `Category:` tags)
-- [ ] Confirm UI form: CLI-only / tkinter / both
-- [ ] Confirm config path stays `~/.config/flashcards/config.toml`
-- [ ] GitHub repo created; this plan reviewed
+- [x] GitHub repo connected
+- [x] Branch `feature/settings-ui` created
+- [x] Categories = deck allowlist
+- [x] CLI then GUI; Run bar primary actions decided
+- [x] Owner approves this plan (amended web-UI version) → start Milestone 1, 2026-08-04
 
-### Milestone 1 — Settings backend (no UI yet)
+### Milestone 1 — Settings backend (no UI)
 
-1. `ensure_user_config()` — if missing, write from defaults  
-2. `save_config(Config, path)` — round-trip TOML  
-3. `add_deck` / `remove_deck` / `list_decks` — mutate allowlist + save  
-4. `read_log(path, *, limit, level_filter, skip_only)` → `list[str]`  
-5. Unit tests: round-trip config; add/remove deck; filter SKIP lines from a fixture log  
+1. `save_config(Config, path)` — round-trip TOML; preserve key order roughly matching `config.example.toml`
+2. `ensure_user_config(path)` — create from defaults if missing; **never overwrite** existing without `--force`
+3. `add_deck` / `remove_deck` / `list_decks` — mutate allowlist + save
+4. `suggest_unknown_decks(source_path, config)` — pending (or all) cards’ decks not in allowlist
+5. `read_log_lines(path, *, limit=200, skip_only=False, error_only=False)` → `list[str]`
+6. `start_anki(timeout=60, url=...)` — invoke script or inline equivalent; return success/failure + messages
+7. Unit tests: round-trip; init idempotent; deck add/remove/duplicate; log filters; missing log → empty + message
 
-**Done when:** pytest covers save/load and deck mutations; `flashcards config init` creates a real file.
+**Done when:** pytest covers the above; `flashcards config init` creates a real file.
 
-### Milestone 2 — CLI interface
+### Milestone 2 — CLI
 
 ```bash
 flashcards config show
-flashcards config init
-flashcards config set source_file ~/.claude/personal/new-concepts.md
+flashcards config init [--force]
+flashcards config set <key> <value>
+  # keys: source_file, anki_connect_url, unknown_deck, logging.level, logging.file
 
 flashcards decks list
-flashcards decks add English
-flashcards decks remove Politics
+flashcards decks add <name>
+flashcards decks remove <name>
+flashcards decks suggest          # print unknown decks from source file
 
-flashcards logs              # last 200 lines
-flashcards logs --skip       # SKIP lines only
-flashcards logs --path       # print log file path
-# flashcards logs --follow   # optional; can defer
+flashcards logs [--skip|--error] [--limit N] [--path]
+flashcards ui                     # Milestone 3
 ```
 
-**Done when:** Adding a deck via CLI unblocks a card that previously logged `deck 'X' not in allowlist` on the next sync.
+CLI notes:
 
-### Milestone 3 — GUI (required if a visual interface is chosen)
+- `config` / `decks list|add|remove` / `logs` work without `--file` when only config/log paths are needed.
+- `decks suggest` and Run commands still need a resolvable source file.
 
-The GUI is a **control panel for running the tool**, not settings-only.
+**Done when:** `decks add English` (or similar) unblocks a card that previously logged `deck 'X' not in allowlist` on the next sync.
 
-- Persistent **Run** controls: Check, Sync, Sync (dry-run), Start Anki  
-- Tabs: **Config | Decks | Logs** (or equivalent panes)  
-- Config: form fields + Save  
-- Decks: listbox + entry + Add/Remove  
-- Logs: scrolled text + Refresh + “SKIP only” + Open file; also shows last Run output  
-- Entry point: `flashcards ui` or `flashcards-ui`  
-- Background thread for Sync/Check so the window does not freeze  
+### Milestone 3 — Web UI
 
-**Done when:** a user can open the UI, hit Sync, see the summary, fix a skipped deck via Decks, and Sync again — without using the Terminal.
+Control panel for running the tool, not settings-only.
+
+**3a — Design (Claude Design project)** — ✅ **done 2026-08-04, approved**
+
+Project `Flashcards Control Panel` (`08a04370-2d01-4d7b-b937-5ffe4efe2759`), mirrored in `design/`.
+Components authored and reviewed at `claude.ai/design`, then synced into `webui/static/`:
+
+- `tokens` — color, spacing, type scale; light + dark
+- `run-bar` — Check / Sync / Sync dry-run / Start Anki + More… ; idle, running, disabled states
+- `config-form` — the six fields, with validation and dirty-state styling
+- `decks-panel` — allowlist rows, Add, Remove-confirm, Suggest multi-select
+- `logs-panel` — tail area, All / SKIP / ERROR filter, Run-output section
+- `status-banner` — ok / synced-with-skips / hard failure
+
+**3b — Server (`webui/server.py`)**
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/config` | current saved `Config` + config path |
+| PUT | `/api/config` | validate + `save_config` |
+| GET | `/api/decks` | `deck_allowlist` |
+| POST | `/api/decks` | `add_deck` |
+| DELETE | `/api/decks/<name>` | `remove_deck` |
+| GET | `/api/decks/suggest` | `suggest_unknown_decks` |
+| GET | `/api/logs?filter=&limit=` | `read_log_lines` |
+| POST | `/api/run/<command>` | start Check / Sync / dry-run / Start Anki on a worker thread |
+| GET | `/api/run/status` | in-flight flag, output lines, exit status |
+
+- `127.0.0.1` only, ephemeral port, `webbrowser.open` on start, Ctrl-C to stop.
+- One run job at a time; a second `POST /api/run/*` while busy returns 409.
+- Entry: `flashcards ui`.
+
+**Done when:** open UI → Sync → see summary → add skipped deck in Decks → Sync again — no Terminal required.
 
 ### Milestone 4 — Polish
 
-- README: day-to-day flow via UI (and CLI fallback)  
-- On sync `SKIP` for unknown deck, suggest: `flashcards decks add '<name>'` (and mirror that hint in the UI output pane)  
-- CLI tests via `main([...])`  
+- README: UI day-to-day flow + CLI fallback
+- On unknown-deck `SKIP`, log/UI hint: `flashcards decks add '<name>'`
+- CLI tests via `main([...])`
 - Manual smoke: Start Anki → Sync → Logs show SKIP/summary
+- Wire `flashcards-ui` console script if useful
 
 ---
 
@@ -227,47 +285,64 @@ The GUI is a **control panel for running the tool**, not settings-only.
 
 ### Backend
 
-- [ ] Save then load config preserves allowlist and logging paths  
-- [ ] `config init` is idempotent (does not clobber existing without `--force`)  
-- [ ] Add deck appends and persists; duplicate add is no-op or clear error  
-- [ ] Remove unknown deck errors clearly  
-- [ ] Log reader returns last N lines; skip filter keeps only `SKIP` lines  
-- [ ] Missing log file → empty result + clear message (not crash)
+- [ ] Save then load preserves allowlist and logging paths
+- [ ] `config init` does not clobber without `--force`
+- [ ] Add deck appends and persists; duplicate → clear error
+- [ ] Remove unknown deck → clear error
+- [ ] Suggest returns only decks absent from allowlist
+- [ ] Log reader: last N; `--skip` keeps only `SKIP` lines
+- [ ] Missing log file → empty + message (no crash)
 
 ### CLI
 
-- [ ] `decks add` then `check` no longer flags that deck as unknown  
-- [ ] `logs --skip` exit 0 when file exists  
+- [ ] `config` / `decks` / `logs` succeed without source file when appropriate
+- [ ] `decks add` then `check` no longer flags that deck as unknown
+- [ ] `logs --skip` exit 0 when file exists
 
-### GUI (manual / light)
+### Web API (automated)
 
-- [ ] Save config, restart UI, values persist  
-- [ ] Add deck in UI, confirm TOML updated  
-- [ ] Logs tab shows a known SKIP line from a fixture  
-- [ ] **Check** from UI reports the same counts as CLI `check`  
-- [ ] **Sync (dry-run)** from UI adds nothing to Anki and does not write `Imported`  
-- [ ] **Sync** from UI imports pending cards and refreshes log/output pane  
-- [ ] **Start Anki** enables a successful Sync when Anki was closed  
-- [ ] Run buttons disabled while a command is running  
+- [ ] `PUT /api/config` with a bad `unknown_deck` → 400, file unchanged
+- [ ] `POST /api/decks` duplicate → 409 with a clear message
+- [ ] `GET /api/logs?filter=skip` returns only `SKIP` lines
+- [ ] Second `POST /api/run/sync` while a job is in flight → 409
+- [ ] Server binds `127.0.0.1`, not `0.0.0.0`
 
----
+### Web UI (manual / light)
 
-## Suggested delivery order
-
-1. Backend write + deck CRUD + log read  
-2. CLI wrappers for config/decks/logs (Terminal still works)  
-3. GUI with **Run controls first-class**, plus Config / Decks / Logs panes  
-
----
-
-## Open questions
-
-1. Confirm: “new categories” = **deck allowlist**, not Markdown `Category:` tags?  
-2. Ship **CLI first**, then GUI, or GUI as soon as the settings backend exists?  
-3. Should **Export CSV / Mark imported / Migrate** appear in the Run bar in v1, or only Check / Sync / Start Anki?
+- [ ] Save config, reload page, values persist
+- [ ] Add deck in UI → TOML updated
+- [ ] Logs tab shows a known SKIP from a fixture
+- [ ] Check / Sync dry-run / Sync match CLI behaviour
+- [ ] Start Anki enables Sync when Anki was closed (macOS)
+- [ ] Run buttons disabled while a command runs
+- [ ] Unsaved config edits block Run with a clear prompt
+- [ ] Renders correctly in light and dark
 
 ---
 
-## Explicit hold
+## Delivery order
 
-**Do not start Milestone 1 until** the GitHub repository exists and the owner unblocks implementation. This document is planning only.
+1. Backend write + deck CRUD + log read + start_anki helper  
+2. CLI `config` / `decks` / `logs`  
+3. Web UI — design in Claude Design, then server + Run bar first-class + Config / Decks / Logs  
+4. Polish (README, SKIP hints, optional `flashcards-ui`)
+
+---
+
+## Risks / notes
+
+- **CLI source gate:** today’s `main()` always resolves a source file — must change first or early in Milestone 2.
+- **Start Anki is macOS-only** for now; non-macOS should get a clear error, not a hang.
+- **Unsaved form state:** never silently run with stale disk config while the form shows different values.
+- **Localhost binding:** bind `127.0.0.1`, never `0.0.0.0` — the API writes config and runs commands with no auth.
+- **Design drift:** `webui/static/` is generated from the Claude Design project. Edit there and re-sync; hand-edits to `static/` will be overwritten.
+- **No browser available:** `webbrowser.open` can silently fail — always print the URL to stderr as well.
+- **Script path:** when installed via pip, `scripts/start-anki.sh` may not be next to the package; resolve via repo-relative path in dev, document limitation, or vendor a small Python wait-loop in `settings.start_anki`.
+
+---
+
+## Explicit hold — released
+
+~~Do not start Milestone 1 until this plan is approved.~~
+**Released 2026-08-04:** owner approved the amended plan. Implementation proceeds on
+`feature/settings-ui`, tests written before implementation.

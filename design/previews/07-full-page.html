@@ -1,0 +1,151 @@
+<!-- @dsCard group="Pages" -->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Flashcards Control Panel — assembled page</title>
+  <link rel="stylesheet" href="../styles/app.css">
+</head>
+<body>
+
+<header class="runbar">
+  <div class="runbar__brand">
+    <span class="runbar__title">Flashcards</span>
+    <span class="runbar__path">~/Documents/notes/flashcards.md</span>
+  </div>
+  <div class="runbar__actions">
+    <button class="btn">Check</button>
+    <button class="btn btn--primary">Sync</button>
+    <button class="btn">Sync (dry-run)</button>
+    <button class="btn">Start Anki</button>
+    <details class="menu">
+      <summary class="btn btn--ghost">More…</summary>
+      <div class="menu__items">
+        <button class="menu__item">Export CSV</button>
+        <button class="menu__item">Mark imported</button>
+        <button class="menu__item">Migrate…</button>
+      </div>
+    </details>
+  </div>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button class="tab" role="tab" aria-selected="false" data-tab="config">Config</button>
+  <button class="tab" role="tab" aria-selected="false" data-tab="decks">Decks <span class="tab__count">3</span></button>
+  <button class="tab" role="tab" aria-selected="true"  data-tab="logs">Logs <span class="tab__count badge--warn">3 skips</span></button>
+</nav>
+
+<main>
+
+  <section class="panel stack" id="config" role="tabpanel" hidden>
+    <div class="card stack">
+      <div class="card__head"><h2>Source</h2></div>
+      <div class="field">
+        <label class="field__label" for="src">Source file</label>
+        <input class="input input--mono" id="src" value="~/Documents/notes/flashcards.md">
+      </div>
+      <div class="field">
+        <label class="field__label" for="url">AnkiConnect URL</label>
+        <input class="input input--mono" id="url" value="http://127.0.0.1:8765">
+      </div>
+    </div>
+    <div class="card stack">
+      <div class="card__head"><h2>Behaviour &amp; logging</h2></div>
+      <div class="field">
+        <label class="field__label" for="unk">Unknown deck</label>
+        <select class="select" id="unk">
+          <option selected>error — skip the card and report it</option>
+          <option>warn — import anyway, log a warning</option>
+        </select>
+      </div>
+      <div class="field">
+        <label class="field__label" for="lvl">Log level</label>
+        <select class="select" id="lvl"><option>DEBUG</option><option selected>INFO</option><option>WARNING</option><option>ERROR</option></select>
+      </div>
+      <div class="field">
+        <label class="field__label" for="lf">Log file</label>
+        <input class="input input--mono" id="lf" value="~/.local/state/flashcards/flashcards.log">
+        <span class="field__hint">Empty = stderr only.</span>
+      </div>
+    </div>
+    <div class="row row--between">
+      <button class="btn btn--ghost">Reset to defaults</button>
+      <div class="row">
+        <button class="btn">Open config folder</button>
+        <button class="btn btn--primary" disabled>Saved</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel stack" id="decks" role="tabpanel" hidden>
+    <div class="card stack">
+      <div class="card__head">
+        <h2>Deck allowlist <span class="tab__count">3</span></h2>
+        <button class="btn btn--sm">Suggest from source</button>
+      </div>
+      <ul class="deck-list">
+        <li class="deck-item"><span class="deck-item__name">Mathematics</span><span class="badge">128 cards</span><button class="btn btn--sm btn--danger">Remove</button></li>
+        <li class="deck-item"><span class="deck-item__name">Programming</span><span class="badge">84 cards</span><button class="btn btn--sm btn--danger">Remove</button></li>
+        <li class="deck-item"><span class="deck-item__name">English</span><span class="badge">3 cards</span><button class="btn btn--sm btn--danger">Remove</button></li>
+      </ul>
+      <form class="row">
+        <input class="input input--mono" placeholder="New deck name, e.g. Statistics" aria-label="New deck name">
+        <button class="btn btn--primary" type="submit">Add</button>
+      </form>
+    </div>
+  </section>
+
+  <section class="panel stack" id="logs" role="tabpanel">
+    <div class="banner banner--warn">
+      <div class="banner__body">
+        <div class="banner__title">Synced with 3 skipped cards</div>
+        <div class="banner__detail mono">parsed=312 pending=14 added=11 failed=0 skipped=0 skipped_invalid=3</div>
+      </div>
+      <button class="btn btn--sm btn--primary">Add 'English' to allowlist</button>
+    </div>
+
+    <div class="card stack">
+      <div class="card__head">
+        <h2>Logs</h2>
+        <div class="row">
+          <button class="btn btn--sm">Refresh</button>
+          <button class="btn btn--sm">Copy</button>
+          <button class="btn btn--sm">Open in editor</button>
+        </div>
+      </div>
+      <div class="filterbar row row--between">
+        <div class="segmented" role="group" aria-label="Filter log lines">
+          <button class="segmented__btn" aria-pressed="true">All</button>
+          <button class="segmented__btn" aria-pressed="false">SKIP</button>
+          <button class="segmented__btn" aria-pressed="false">ERROR</button>
+        </div>
+        <span class="field__hint mono">~/.local/state/flashcards/flashcards.log</span>
+      </div>
+      <pre class="logpane"><span class="logpane__section">— Run: sync — finished 16:24:07, exit 1 —</span><span class="log-line">2026-08-04 16:24:03 INFO Source file: /Users/yagizonat/Documents/notes/flashcards.md</span>
+<span class="log-line log-line--skip">2026-08-04 16:24:04 WARNING SKIP line 142 | What is a monad? | 'card at line 142': deck 'English' not in allowlist ['Mathematics', 'Programming']</span>
+<span class="log-line log-line--skip">2026-08-04 16:24:04 WARNING SKIP line 168 | Define heteroscedasticity | 'card at line 168': deck 'Statistics' not in allowlist ['Mathematics', 'Programming']</span>
+<span class="log-line log-line--skip">2026-08-04 16:24:04 WARNING SKIP line 201 | What does 'ubiquitous' mean? | 'card at line 201': missing Category</span>
+<span class="log-line">2026-08-04 16:24:07 INFO Sync complete: parsed=312 pending=14 added=11 failed=0 skipped=0 skipped_invalid=3</span></pre>
+    </div>
+  </section>
+
+</main>
+
+<script>
+  // Preview-only tab switching. The shipped app.js does the same against /api/*.
+  const tabs = document.querySelectorAll('.tab');
+  tabs.forEach(function (tab) {
+    tab.addEventListener('click', function () {
+      tabs.forEach(function (t) {
+        const panel = document.getElementById(t.dataset.tab);
+        const on = t === tab;
+        t.setAttribute('aria-selected', String(on));
+        panel.hidden = !on;
+      });
+    });
+  });
+</script>
+
+</body>
+</html>

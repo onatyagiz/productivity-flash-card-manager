@@ -1,0 +1,127 @@
+<!-- @dsCard group="Run" -->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Run bar — idle, running, Anki not ready</title>
+  <link rel="stylesheet" href="../styles/app.css">
+  <style> .runbar { position: static; border: 1px solid var(--border); border-radius: var(--r-lg); } </style>
+</head>
+<body>
+
+<div class="dsc">
+  <div class="dsc__label">Idle — the default state</div>
+  <div class="runbar">
+    <div class="runbar__brand">
+      <span class="runbar__title">Flashcards</span>
+      <span class="runbar__path">~/Documents/notes/flashcards.md</span>
+    </div>
+    <div class="runbar__actions">
+      <button class="btn">Check</button>
+      <button class="btn btn--primary">Sync</button>
+      <button class="btn">Sync (dry-run)</button>
+      <button class="btn">Start Anki</button>
+      <details class="menu">
+        <summary class="btn btn--ghost">More…</summary>
+        <div class="menu__items">
+          <button class="menu__item">Export CSV</button>
+          <button class="menu__item">Mark imported</button>
+          <button class="menu__item">Migrate…</button>
+        </div>
+      </details>
+    </div>
+  </div>
+  <p class="field__hint" style="margin-top:var(--s2)">
+    Sync is the one primary action. Check and Sync (dry-run) are safe, so they stay plain.
+    Export CSV / Mark imported / Migrate are rare and live behind More… per plan line 29.
+  </p>
+</div>
+
+<div class="dsc">
+  <div class="dsc__label">Running — every action locked until the job returns</div>
+  <div class="runbar">
+    <div class="runbar__brand">
+      <span class="runbar__title">Flashcards</span>
+      <span class="runbar__path">~/Documents/notes/flashcards.md</span>
+    </div>
+    <div class="runbar__actions">
+      <button class="btn" disabled>Check</button>
+      <button class="btn btn--primary" disabled><span class="spinner"></span> Syncing…</button>
+      <button class="btn" disabled>Sync (dry-run)</button>
+      <button class="btn" disabled>Start Anki</button>
+      <details class="menu">
+        <summary class="btn btn--ghost">More…</summary>
+        <div class="menu__items">
+          <button class="menu__item" disabled>Export CSV</button>
+          <button class="menu__item" disabled>Mark imported</button>
+          <button class="menu__item" disabled>Migrate…</button>
+        </div>
+      </details>
+    </div>
+  </div>
+  <p class="field__hint" style="margin-top:var(--s2)">
+    The in-flight button keeps its label so you can see <em>which</em> command is running.
+    The server enforces this too — a second POST /api/run/* while busy returns 409.
+  </p>
+</div>
+
+<div class="dsc">
+  <div class="dsc__label">AnkiConnect unreachable — Sync blocked, Start Anki promoted</div>
+  <div class="runbar">
+    <div class="runbar__brand">
+      <span class="runbar__title">Flashcards</span>
+      <span class="runbar__path">~/Documents/notes/flashcards.md</span>
+    </div>
+    <div class="runbar__actions">
+      <span class="badge badge--warn">Anki not reachable</span>
+      <button class="btn">Check</button>
+      <button class="btn" disabled title="AnkiConnect not responding at 127.0.0.1:8765">Sync</button>
+      <button class="btn">Sync (dry-run)</button>
+      <button class="btn btn--primary">Start Anki</button>
+      <details class="menu">
+        <summary class="btn btn--ghost">More…</summary>
+        <div class="menu__items">
+          <button class="menu__item">Export CSV</button>
+          <button class="menu__item">Mark imported</button>
+          <button class="menu__item">Migrate…</button>
+        </div>
+      </details>
+    </div>
+  </div>
+  <p class="field__hint" style="margin-top:var(--s2)">
+    Plan line 95: disable Sync until AnkiConnect answers. Check and dry-run stay enabled — neither touches Anki.
+  </p>
+</div>
+
+<div class="dsc">
+  <div class="dsc__label">Unsaved config edits — Run is gated, not silently run against stale config</div>
+  <div class="runbar">
+    <div class="runbar__brand">
+      <span class="runbar__title">Flashcards</span>
+      <span class="runbar__path">~/Documents/notes/flashcards.md</span>
+    </div>
+    <div class="runbar__actions">
+      <span class="badge badge--warn"><span class="dot" style="display:inline-block;vertical-align:middle;margin-right:5px"></span>Unsaved changes</span>
+      <button class="btn" disabled>Check</button>
+      <button class="btn btn--primary" disabled>Sync</button>
+      <button class="btn" disabled>Sync (dry-run)</button>
+      <button class="btn" disabled>Start Anki</button>
+      <details class="menu">
+        <summary class="btn btn--ghost" >More…</summary>
+        <div class="menu__items"><button class="menu__item" disabled>Export CSV</button></div>
+      </details>
+    </div>
+  </div>
+  <div class="banner banner--warn" style="margin-top:var(--s2)">
+    <div class="banner__body">
+      <div class="banner__title">Save or discard your config changes first</div>
+      <div class="banner__detail">Runs use the saved config on disk. The Config tab has unsaved edits.</div>
+    </div>
+    <button class="btn btn--sm btn--primary">Save</button>
+    <button class="btn btn--sm">Discard</button>
+  </div>
+</div>
+
+</body>
+</html>

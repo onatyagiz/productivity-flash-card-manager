@@ -1,0 +1,130 @@
+<!-- @dsCard group="Panels" -->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Decks panel — allowlist, add, remove, suggest</title>
+  <link rel="stylesheet" href="../styles/app.css">
+</head>
+<body>
+
+<div class="dsc">
+  <div class="dsc__label">Deck allowlist — the core loop: a skipped card becomes an allowed deck in two clicks</div>
+  <div class="panel stack">
+
+    <div class="card stack">
+      <div class="card__head">
+        <h2>Deck allowlist <span class="tab__count">3</span></h2>
+        <button class="btn btn--sm">Suggest from source</button>
+      </div>
+
+      <ul class="deck-list">
+        <li class="deck-item">
+          <span class="deck-item__name">Mathematics</span>
+          <span class="badge">128 cards</span>
+          <button class="btn btn--sm btn--danger">Remove</button>
+        </li>
+        <li class="deck-item">
+          <span class="deck-item__name">Programming</span>
+          <span class="badge">84 cards</span>
+          <button class="btn btn--sm btn--danger">Remove</button>
+        </li>
+        <li class="deck-item">
+          <span class="deck-item__name">English</span>
+          <span class="badge">3 cards</span>
+          <button class="btn btn--sm btn--danger">Remove</button>
+        </li>
+      </ul>
+
+      <form class="row">
+        <input class="input input--mono" placeholder="New deck name, e.g. Statistics" aria-label="New deck name">
+        <button class="btn btn--primary" type="submit">Add</button>
+      </form>
+    </div>
+
+  </div>
+</div>
+
+<div class="dsc">
+  <div class="dsc__label">Suggest from source — decks used in the file but not allowlisted</div>
+  <div class="panel">
+    <div class="card stack">
+      <div class="suggest">
+        <strong>4 decks appear in your source file but are not on the allowlist</strong>
+        <ul class="suggest__list">
+          <li class="suggest__row">
+            <input type="checkbox" id="s1" checked><label for="s1">Statistics</label>
+            <span class="suggest__count">12 cards</span>
+          </li>
+          <li class="suggest__row">
+            <input type="checkbox" id="s2" checked><label for="s2">Psychology</label>
+            <span class="suggest__count">7 cards</span>
+          </li>
+          <li class="suggest__row">
+            <input type="checkbox" id="s3"><label for="s3">Mathmatics</label>
+            <span class="suggest__count">1 card</span>
+            <span class="badge badge--warn">looks like a typo of Mathematics</span>
+          </li>
+          <li class="suggest__row">
+            <input type="checkbox" id="s4"><label for="s4">Scratch</label>
+            <span class="suggest__count">2 cards</span>
+          </li>
+        </ul>
+        <div class="row">
+          <button class="btn btn--primary btn--sm">Add 2 selected</button>
+          <button class="btn btn--sm btn--ghost">Dismiss</button>
+        </div>
+      </div>
+      <p class="field__hint">
+        Nothing is added automatically — plan line 50 rules out silent allowlisting.
+        Near-miss names are flagged rather than merged, because a typo in the Markdown is the more
+        likely fix than a new deck.
+      </p>
+    </div>
+  </div>
+</div>
+
+<div class="dsc">
+  <div class="dsc__label">Errors and confirmations</div>
+  <div class="panel stack">
+
+    <div class="card stack">
+      <div class="field">
+        <label class="field__label" for="dup">New deck name</label>
+        <div class="row">
+          <input class="input input--mono input--invalid" id="dup" value="Programming"
+                 aria-invalid="true" aria-describedby="duperr">
+          <button class="btn btn--primary" disabled>Add</button>
+        </div>
+        <span class="field__error" id="duperr">'Programming' is already on the allowlist.</span>
+      </div>
+      <p class="field__hint">Plan line 132: duplicates get a clear error, never a silent no-op.</p>
+    </div>
+
+    <div class="card stack">
+      <div class="banner banner--err">
+        <div class="banner__body">
+          <div class="banner__title">Remove 'Mathematics' from the allowlist?</div>
+          <div class="banner__detail">
+            128 cards use this deck. They will be skipped on the next sync until you add it back.
+            Nothing is deleted from Anki.
+          </div>
+        </div>
+        <button class="btn btn--sm btn--danger">Remove</button>
+        <button class="btn btn--sm">Cancel</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="empty">
+        The allowlist is empty — every deck is currently accepted.<br>
+        <span class="field__hint">Add a deck to start restricting which decks can be imported.</span>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+</body>
+</html>
