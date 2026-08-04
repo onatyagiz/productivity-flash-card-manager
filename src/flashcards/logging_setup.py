@@ -35,7 +35,9 @@ def setup_logging(verbose: bool = False, quiet: bool = False,
     if log_file:
         path = Path(log_file).expanduser()
         path.parent.mkdir(parents=True, exist_ok=True)
-        file_handler = logging.FileHandler(path, encoding="utf-8")
+        # delay=True: open on first write, so commands that log nothing —
+        # `flashcards logs --path`, for one — don't create an empty log file.
+        file_handler = logging.FileHandler(path, encoding="utf-8", delay=True)
         file_handler.setFormatter(formatter)
         logger.addHandler(file_handler)
 

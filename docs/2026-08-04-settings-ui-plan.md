@@ -285,19 +285,21 @@ Components authored and reviewed at `claude.ai/design`, then synced into `webui/
 
 ### Backend
 
-- [ ] Save then load preserves allowlist and logging paths
-- [ ] `config init` does not clobber without `--force`
-- [ ] Add deck appends and persists; duplicate → clear error
-- [ ] Remove unknown deck → clear error
-- [ ] Suggest returns only decks absent from allowlist
-- [ ] Log reader: last N; `--skip` keeps only `SKIP` lines
-- [ ] Missing log file → empty + message (no crash)
+- [x] Save then load preserves allowlist and logging paths
+- [x] `config init` does not clobber without `--force`
+- [x] Add deck appends and persists; duplicate → clear error
+- [x] Remove unknown deck → clear error
+- [x] Suggest returns only decks absent from allowlist
+- [x] Log reader: last N; `--skip` keeps only `SKIP` lines
+- [x] Missing log file → empty + message (no crash)
+- [x] `start_anki` times out instead of hanging; non-macOS fails fast
 
 ### CLI
 
-- [ ] `config` / `decks` / `logs` succeed without source file when appropriate
-- [ ] `decks add` then `check` no longer flags that deck as unknown
-- [ ] `logs --skip` exit 0 when file exists
+- [x] `config` / `decks` / `logs` succeed without source file when appropriate
+- [x] `decks add` then `check` no longer flags that deck as unknown
+- [x] `logs --skip` exit 0 when file exists
+- [x] `config set` rejects unknown keys and invalid values without writing
 
 ### Web API (automated)
 

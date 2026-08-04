@@ -1,20 +1,49 @@
-"""flashcards CLI: check | sync | export-csv | mark-imported | migrate."""
+"""flashcards CLI: check | sync | export-csv | mark-imported | migrate,
+plus the settings surface: config | decks | logs."""
 
 from __future__ import annotations
 
 import argparse
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 from . import __version__
 from .anki import AnkiClient, AnkiConnectError
-from .config import ConfigError, load_config, resolve_source
+from .config import (
+    DEFAULT_CONFIG_PATH,
+    Config,
+    ConfigError,
+    load_config,
+    render_config,
+    resolve_source,
+    save_config,
+)
 from .csv_io import run_export_csv, run_mark_imported
 from .logging_setup import logger, setup_logging
 from .migrate import run_migrate
 from .parser import parse_file
+from .settings import (
+    DEFAULT_LOG_LIMIT,
+    SettingsError,
+    add_deck,
+    ensure_user_config,
+    list_decks,
+    read_log_lines,
+    remove_deck,
+    suggest_unknown_decks,
+)
 from .sync import run_sync
 from .validator import validate_cards
+
+# CLI key -> Config attribute. Dotted keys mirror the TOML layout.
+CONFIG_KEYS = {
+    "source_file": "source_file",
+    "anki_connect_url": "anki_connect_url",
+    "unknown_deck": "unknown_deck",
+    "logging.level": "log_level",
+    "logging.file": "log_file",
+}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -58,6 +87,43 @@ def build_parser() -> argparse.ArgumentParser:
     p_migrate.add_argument("--dry-run", action="store_true",
                            help="print a diff without writing")
 
+    # Settings commands. `common` goes on the leaf parsers only: putting it on
+    # both a group and its leaves makes the leaf's default clobber the value
+    # parsed by the group.
+    p_config = sub.add_parser("config", help="show or edit the config file")
+    config_sub = p_config.add_subparsers(dest="config_command", required=True)
+    config_sub.add_parser("show", parents=[common],
+                          help="print the config currently in use")
+    p_init = config_sub.add_parser("init", parents=[common],
+                                   help="create a config file from the defaults")
+    p_init.add_argument("--force", action="store_true",
+                        help="overwrite an existing config file")
+    p_set = config_sub.add_parser("set", parents=[common],
+                                  help="set a single config key")
+    p_set.add_argument("key", help="one of: " + ", ".join(CONFIG_KEYS))
+    p_set.add_argument("value")
+
+    p_decks = sub.add_parser("decks", help="manage the deck allowlist")
+    decks_sub = p_decks.add_subparsers(dest="decks_command", required=True)
+    decks_sub.add_parser("list", parents=[common], help="print the allowlist")
+    p_deck_add = decks_sub.add_parser("add", parents=[common],
+                                      help="add a deck to the allowlist")
+    p_deck_add.add_argument("name")
+    p_deck_rm = decks_sub.add_parser("remove", parents=[common],
+                                     help="remove a deck from the allowlist")
+    p_deck_rm.add_argument("name")
+    decks_sub.add_parser("suggest", parents=[common],
+                         help="decks used by pending cards but not allowlisted")
+
+    p_logs = sub.add_parser("logs", parents=[common], help="show the log file")
+    p_logs.add_argument("--limit", type=int, default=DEFAULT_LOG_LIMIT,
+                        help=f"how many lines to show (default: {DEFAULT_LOG_LIMIT})")
+    p_logs.add_argument("--path", action="store_true",
+                        help="print the active log file path and exit")
+    log_filter = p_logs.add_mutually_exclusive_group()
+    log_filter.add_argument("--skip", action="store_true", help="only SKIP lines")
+    log_filter.add_argument("--error", action="store_true", help="only ERROR lines")
+
     return parser
 
 
@@ -78,25 +144,123 @@ def cmd_check(path: Path, config) -> int:
     return 1 if all_errors else 0
 
 
+def cmd_config(args, config: Config) -> int:
+    if args.config_command == "init":
+        path, created = ensure_user_config(args.config, force=args.force)
+        if created:
+            print(f"Created {path}")
+        else:
+            print(f"Config already exists at {path} — use --force to overwrite it.")
+        return 0
+
+    if args.config_command == "show":
+        path = Path(args.config).expanduser() if args.config else DEFAULT_CONFIG_PATH.expanduser()
+        note = "" if path.is_file() else "  (not created yet — run: flashcards config init)"
+        print(f"# config file: {path}{note}")
+        print(render_config(config), end="")
+        return 0
+
+    if args.config_command == "set":
+        attribute = CONFIG_KEYS.get(args.key)
+        if attribute is None:
+            logger.error("Unknown config key %r. Valid keys: %s",
+                         args.key, ", ".join(CONFIG_KEYS))
+            return 2
+        save_config(replace(config, **{attribute: args.value}), args.config)
+        print(f"{args.key} = {args.value!r}")
+        return 0
+
+    return 2
+
+
+def cmd_decks(args, config: Config) -> int:
+    if args.decks_command == "list":
+        decks = list_decks(config)
+        if not decks:
+            print("The deck allowlist is empty — every deck is accepted.")
+            return 0
+        for deck in decks:
+            print(deck)
+        return 0
+
+    if args.decks_command == "add":
+        updated = add_deck(args.name, config, args.config)
+        print(f"Added {args.name.strip()!r}. "
+              f"Allowlist now: {', '.join(updated.deck_allowlist)}")
+        return 0
+
+    if args.decks_command == "remove":
+        updated = remove_deck(args.name, config, args.config)
+        print(f"Removed {args.name.strip()!r}. "
+              f"Allowlist now: {', '.join(updated.deck_allowlist) or '(empty)'}")
+        return 0
+
+    if args.decks_command == "suggest":
+        # The only settings command that needs the Markdown file.
+        suggestions = suggest_unknown_decks(resolve_source(args.file, config), config)
+        if not suggestions:
+            print("No unknown decks — every deck used by pending cards is allowlisted.")
+            return 0
+        print(f"{len(suggestions)} deck(s) used by pending cards but not allowlisted:\n")
+        for suggestion in suggestions:
+            hint = f"  (looks like {suggestion.near_match!r})" if suggestion.near_match else ""
+            print(f"  {suggestion.name!r}  {suggestion.count} card(s){hint}")
+        print("\nAdd one with: flashcards decks add '<name>'")
+        return 0
+
+    return 2
+
+
+def cmd_logs(args, config: Config) -> int:
+    if args.path:
+        if not config.log_file:
+            print("File logging is disabled (logging.file is empty).")
+            return 0
+        print(Path(config.log_file).expanduser())
+        return 0
+
+    result = read_log_lines(config.log_file, limit=args.limit,
+                            skip_only=args.skip, error_only=args.error)
+    if result.message:
+        logger.warning("%s", result.message)
+    for line in result.lines:
+        print(line)
+    return 0
+
+
+def _is_config_init(args) -> bool:
+    """`config init` must run when the config file does not exist yet."""
+    return (getattr(args, "command", None) == "config"
+            and getattr(args, "config_command", None) == "init")
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
     try:
         config = load_config(args.config)
     except ConfigError as e:
-        print(f"error: {e}", file=sys.stderr)
-        return 2
+        if not _is_config_init(args):
+            print(f"error: {e}", file=sys.stderr)
+            return 2
+        config = Config()
 
     setup_logging(verbose=args.verbose, quiet=args.quiet,
                   level=config.log_level, log_file=config.log_file)
 
     try:
-        path = resolve_source(args.file, config)
-    except ConfigError as e:
-        logger.error("%s", e)
-        return 2
+        # Settings commands run before any source-file resolution, so they work
+        # with no Markdown file configured. Only `decks suggest` needs one, and
+        # it resolves the source itself.
+        if args.command == "config":
+            return cmd_config(args, config)
+        if args.command == "decks":
+            return cmd_decks(args, config)
+        if args.command == "logs":
+            return cmd_logs(args, config)
 
-    try:
+        path = resolve_source(args.file, config)
+
         if args.command == "check":
             return cmd_check(path, config)
 
@@ -118,6 +282,10 @@ def main(argv: list[str] | None = None) -> int:
             run_migrate(path, args.deck, dry_run=args.dry_run)
             return 0
 
+    except (ConfigError, SettingsError) as e:
+        # Something the user can fix: a bad path, key, value, or deck name.
+        logger.error("%s", e)
+        return 2
     except AnkiConnectError as e:
         logger.error("%s", e)
         return 1
