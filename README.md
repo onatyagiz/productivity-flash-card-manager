@@ -56,6 +56,10 @@ flashcards check
 # Launch Anki (macOS) and wait until AnkiConnect is ready
 scripts/start-anki.sh          # optional timeout in seconds, default 60
 
+# Open the local web control panel (browser on 127.0.0.1)
+flashcards ui
+# or: scripts/open-ui.sh
+
 # Preview, then import pending cards via AnkiConnect (writes Imported dates back)
 flashcards sync --dry-run
 flashcards sync
@@ -93,12 +97,36 @@ flashcards sync --dry-run                           # preview
 flashcards sync                                     # import for real
 ```
 
+## Desktop shortcut (macOS)
+
+`scripts/open-ui.sh` starts the UI with absolute paths (no `activate` / `cd` needed). A Desktop app can wrap it so one double-click opens Terminal and the control panel.
+
+### Rebuild `Flashcards UI.app`
+
+If you move the project or need to recreate the Desktop app:
+
+```bash
+# 1. Ensure the launcher path in scripts/open-ui.sh matches this machine
+# 2. Rebuild the app on the Desktop:
+rm -rf ~/Desktop/Flashcards\ UI.app
+
+osacompile -o ~/Desktop/Flashcards\ UI.app -e 'tell application "Terminal"
+	activate
+	do script "/Users/yagizonat/Documents/Projects/productivity-flash-card-manager/scripts/open-ui.sh"
+end tell'
+```
+
+Replace the path in `do script` if the repo lives somewhere else. Changing only `open-ui.sh` does **not** require rebuilding the app — the app just runs that script.
+
+First launch may show a Gatekeeper prompt: right-click the app → **Open** once. Ctrl-C in the Terminal window stops the server.
+
 ## Troubleshooting
 
 - **Invalid cards no longer block the whole sync.** Bad pending cards are skipped and left unmarked; good ones still import. Each skip is logged as `SKIP line N | question | reason` on stderr and in the log file (default `~/.local/state/flashcards/flashcards.log`). Exit code is `1` if any were skipped or failed.
-- `Cannot reach AnkiConnect` — Anki isn't running or the add-on isn't installed. Use `export-csv` as a fallback, or `scripts/start-anki.sh` first.
+- `Cannot reach AnkiConnect` — Anki isn't running or the add-on isn't installed. Use `export-csv` as a fallback, or `scripts/start-anki.sh` first. From the UI, Sync tries to start Anki automatically.
 - `flashcards check` still lists every schema/allowlist problem without importing anything.
 - Set `logging.file = ""` in config to disable the log file (stderr only).
+- Blank `Deck:` on a card skips with `missing Deck` even if that topic is on the allowlist — `Category` is the Anki tag; `Deck` must name the deck.
 
 ## Development
 
