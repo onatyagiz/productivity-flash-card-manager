@@ -102,6 +102,54 @@ def remove_deck(name: str, taxonomy: Taxonomy,
     return updated
 
 
+def reject_deck(name: str, taxonomy: Taxonomy,
+                taxonomy_path: str | Path) -> Taxonomy:
+    """Drop a proposed deck without approving it. Returns the updated Taxonomy.
+
+    Cards using the deck stay held; renaming their Deck line is up to the user
+    (the sync report lists them).
+    """
+    deck = name.strip()
+    if deck not in taxonomy.proposed_decks:
+        raise SettingsError(f"Deck {deck!r} is not a proposed deck.")
+
+    updated = replace(
+        taxonomy,
+        proposed_decks={n: e for n, e in taxonomy.proposed_decks.items() if n != deck},
+    )
+    save_taxonomy(updated, taxonomy_path)
+    return updated
+
+
+# ---------------------------------------------------------------- categories
+
+def add_category(name: str, taxonomy: Taxonomy,
+                 taxonomy_path: str | Path) -> Taxonomy:
+    """Add a category to the open list and persist. Returns the updated Taxonomy."""
+    category = name.strip()
+    if not category:
+        raise SettingsError("Category name cannot be empty.")
+    if category in (existing.strip() for existing in taxonomy.categories):
+        raise SettingsError(f"Category {category!r} is already in the taxonomy.")
+
+    updated = replace(taxonomy, categories=[*taxonomy.categories, category])
+    save_taxonomy(updated, taxonomy_path)
+    return updated
+
+
+def remove_category(name: str, taxonomy: Taxonomy,
+                    taxonomy_path: str | Path) -> Taxonomy:
+    """Remove a category from the list and persist. Returns the updated Taxonomy."""
+    category = name.strip()
+    remaining = [c for c in taxonomy.categories if c.strip() != category]
+    if len(remaining) == len(taxonomy.categories):
+        raise SettingsError(f"{category!r} is not a category in the taxonomy.")
+
+    updated = replace(taxonomy, categories=remaining)
+    save_taxonomy(updated, taxonomy_path)
+    return updated
+
+
 # ------------------------------------------------------- source-file scanning
 
 def _parse_source(source_path: str | Path) -> list[Card]:

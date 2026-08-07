@@ -43,8 +43,9 @@
     return {
       source_file: $("#src").value.trim(),
       anki_connect_url: $("#url").value.trim(),
-      deck_allowlist: (state.saved && state.saved.deck_allowlist) || [],
+      taxonomy_file: $("#tax").value.trim(),
       unknown_deck: $("#unk").value,
+      unknown_category: $("#unkcat").value,
       logging: {
         level: $("#lvl").value,
         file: $("#lf").value.trim(),
@@ -55,7 +56,9 @@
   function fillForm(cfg) {
     $("#src").value = cfg.source_file || "";
     $("#url").value = cfg.anki_connect_url || "";
+    $("#tax").value = cfg.taxonomy_file || "";
     $("#unk").value = cfg.unknown_deck || "error";
+    $("#unkcat").value = cfg.unknown_category || "error";
     $("#lvl").value = (cfg.logging && cfg.logging.level) || "INFO";
     $("#lf").value = (cfg.logging && cfg.logging.file) || "";
     $("#runbar-path").textContent = cfg.source_file || "(no source file)";
@@ -111,12 +114,12 @@
     $("#config-path-label").textContent = `Config: ${data.path}`;
     fillForm(data.config);
     await refreshDecks();
+    await refreshCategories();
     await refreshLogs();
   }
 
   async function saveConfig() {
     const body = formConfig();
-    body.deck_allowlist = state.saved.deck_allowlist;
     const data = await api("PUT", "/api/config", body);
     state.saved = data.config;
     fillForm(data.config);
@@ -126,14 +129,13 @@
   async function refreshDecks() {
     const data = await api("GET", "/api/decks");
     const decks = data.decks || [];
-    if (state.saved) state.saved.deck_allowlist = decks;
+    const proposed = data.proposed || [];
     $("#decks-count").textContent = String(decks.length);
-    $("#decks-tab-count").textContent = String(decks.length);
+    $("#decks-tab-count").textContent = String(decks.length + proposed.length);
     const list = $("#deck-list");
     list.innerHTML = "";
     if (!decks.length) {
-      list.innerHTML = '<li class="field__hint">Allowlist is empty — every deck is accepted.</li>';
-      return;
+      list.innerHTML = '<li class="field__hint">No approved decks yet.</li>';
     }
     for (const name of decks) {
       const li = document.createElement("li");
@@ -143,6 +145,79 @@
         `<button class="btn btn--sm btn--danger" type="button">Remove</button>`;
       li.querySelector(".deck-item__name").textContent = name;
       li.querySelector("button").addEventListener("click", () => removeDeck(name));
+      list.appendChild(li);
+    }
+    renderProposed(proposed);
+  }
+
+  function renderProposed(proposed) {
+    const card = $("#proposed-card");
+    const list = $("#proposed-list");
+    $("#proposed-count").textContent = String(proposed.length);
+    card.hidden = !proposed.length;
+    list.innerHTML = "";
+    for (const p of proposed) {
+      const li = document.createElement("li");
+      li.className = "deck-item";
+      li.innerHTML =
+        `<span class="deck-item__name"></span>` +
+        `<span class="badge"></span>` +
+        `<button class="btn btn--sm btn--primary" type="button">Promote</button>` +
+        `<button class="btn btn--sm btn--danger" type="button">Reject</button>`;
+      li.querySelector(".deck-item__name").textContent =
+        `${p.name} — proposed by ${p.by} on ${p.added}`;
+      li.querySelector(".badge").textContent = `${p.held} card(s) held`;
+      const [promoteBtn, rejectBtn] = li.querySelectorAll("button");
+      promoteBtn.addEventListener("click", async () => {
+        try {
+          await api("POST", "/api/decks", { name: p.name });
+          await refreshDecks();
+          showBanner("ok", "Deck promoted", `${p.name} — held cards sync on the next run`);
+        } catch (e) {
+          showBanner("err", "Could not promote deck", e.message);
+        }
+      });
+      rejectBtn.addEventListener("click", async () => {
+        if (!confirm(`Reject proposed deck "${p.name}"? Cards using it stay held until you rename their Deck line.`)) return;
+        try {
+          await api("DELETE", `/api/decks/proposed/${encodeURIComponent(p.name)}`);
+          await refreshDecks();
+          showBanner("ok", "Deck rejected", p.name);
+        } catch (e) {
+          showBanner("err", "Could not reject deck", e.message);
+        }
+      });
+      list.appendChild(li);
+    }
+  }
+
+  async function refreshCategories() {
+    const data = await api("GET", "/api/categories");
+    const categories = data.categories || [];
+    $("#categories-count").textContent = String(categories.length);
+    const list = $("#category-list");
+    list.innerHTML = "";
+    if (!categories.length) {
+      list.innerHTML = '<li class="field__hint">No categories yet.</li>';
+      return;
+    }
+    for (const name of categories) {
+      const li = document.createElement("li");
+      li.className = "deck-item";
+      li.innerHTML =
+        `<span class="deck-item__name"></span>` +
+        `<button class="btn btn--sm btn--danger" type="button">Remove</button>`;
+      li.querySelector(".deck-item__name").textContent = name;
+      li.querySelector("button").addEventListener("click", async () => {
+        if (!confirm(`Remove category "${name}"?`)) return;
+        try {
+          await api("DELETE", `/api/categories/${encodeURIComponent(name)}`);
+          await refreshCategories();
+          showBanner("ok", "Category removed", name);
+        } catch (e) {
+          showBanner("err", "Could not remove category", e.message);
+        }
+      });
       list.appendChild(li);
     }
   }
@@ -155,7 +230,7 @@
   }
 
   async function removeDeck(name) {
-    if (!confirm(`Remove deck "${name}" from the allowlist?`)) return;
+    if (!confirm(`Remove deck "${name}" from the approved decks?`)) return;
     await api("DELETE", `/api/decks/${encodeURIComponent(name)}`);
     await refreshDecks();
     showBanner("ok", "Deck removed", name);
@@ -171,7 +246,7 @@
         box.innerHTML = '<p class="field__hint">No unknown decks in pending cards.</p>';
         return;
       }
-      box.innerHTML = "<p class=\"field__hint\">Used by pending cards but not allowlisted:</p>";
+      box.innerHTML = "<p class=\"field__hint\">Used by pending cards but not in the taxonomy:</p>";
       const ul = document.createElement("ul");
       ul.className = "deck-list";
       for (const s of suggestions) {
@@ -291,7 +366,7 @@
       tab.addEventListener("click", () => switchTab(tab.dataset.tab));
     });
 
-    ["src", "url", "unk", "lvl", "lf"].forEach((id) => {
+    ["src", "url", "tax", "unk", "unkcat", "lvl", "lf"].forEach((id) => {
       $(`#${id}`).addEventListener("input", markDirty);
       $(`#${id}`).addEventListener("change", markDirty);
     });
@@ -351,9 +426,10 @@
       fillForm({
         source_file: "",
         anki_connect_url: "http://127.0.0.1:8765",
+        taxonomy_file: "~/.claude/personal/taxonomy.toml",
         unknown_deck: "error",
+        unknown_category: "error",
         logging: { level: "INFO", file: "~/.local/state/flashcards/flashcards.log" },
-        deck_allowlist: state.saved.deck_allowlist,
       });
       markDirty();
     });
@@ -370,6 +446,20 @@
     });
 
     $("#btn-suggest").addEventListener("click", () => suggestDecks());
+
+    $("#cat-add-form").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const name = $("#cat-new").value.trim();
+      if (!name) return;
+      try {
+        await api("POST", "/api/categories", { name });
+        $("#cat-new").value = "";
+        await refreshCategories();
+        showBanner("ok", "Category added", name);
+      } catch (e) {
+        showBanner("err", "Could not add category", e.message);
+      }
+    });
 
     $$("[data-run]").forEach((btn) => {
       btn.addEventListener("click", () => {

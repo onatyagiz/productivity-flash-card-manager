@@ -20,7 +20,6 @@ def test_save_then_load_round_trips_every_field(tmp_path):
         source_file="~/notes/cards.md",
         anki_connect_url="http://127.0.0.1:9999",
         taxonomy_file="~/elsewhere/taxonomy.toml",
-        deck_allowlist=["Mathematics", "English"],
         unknown_deck="warn",
         unknown_category="warn",
         log_level="DEBUG",
@@ -50,19 +49,13 @@ def test_saved_keys_follow_the_example_file_order(tmp_path):
         text.index("source_file"),
         text.index("anki_connect_url"),
         text.index("taxonomy_file"),
-        text.index("deck_allowlist"),
         text.index("unknown_deck"),
         text.index("unknown_category"),
         text.index("[logging]"),
         text.index("level"),
     ]
+    assert "deck_allowlist" not in text
     assert positions == sorted(positions), "key order should match config.example.toml"
-
-
-def test_empty_deck_allowlist_round_trips(tmp_path):
-    target = tmp_path / "config.toml"
-    save_config(Config(deck_allowlist=[]), target)
-    assert load_config(target).deck_allowlist == []
 
 
 def test_empty_log_file_round_trips_as_disabled(tmp_path):
@@ -75,12 +68,12 @@ def test_quotes_and_backslashes_survive_the_round_trip(tmp_path):
     target = tmp_path / "config.toml"
     cfg = Config(
         source_file=r'/tmp/we"ird\path.md',
-        deck_allowlist=['He said "hi"', r"back\slash"],
+        taxonomy_file=r'/tmp/ta"xo\nomy.toml',
     )
     save_config(cfg, target)
     loaded = load_config(target)
     assert loaded.source_file == cfg.source_file
-    assert loaded.deck_allowlist == cfg.deck_allowlist
+    assert loaded.taxonomy_file == cfg.taxonomy_file
 
 
 def test_save_rejects_invalid_unknown_deck_without_writing(tmp_path):

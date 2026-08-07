@@ -13,9 +13,12 @@ import pytest
 
 from flashcards.settings import (
     SettingsError,
+    add_category,
     add_deck,
     deck_usage,
     list_decks,
+    reject_deck,
+    remove_category,
     remove_deck,
     suggest_unknown_decks,
 )
@@ -136,6 +139,68 @@ def test_remove_deck_does_not_mutate_the_taxonomy_it_was_given(tmp_path):
     tax = load_taxonomy(path)
     remove_deck("English", tax, path)
     assert tax.approved_decks == ["Mathematics", "English"]
+
+
+# ------------------------------------------------------------------ reject/promote
+
+def test_reject_proposed_deck_removes_it(tmp_path):
+    path = tax_file(
+        tmp_path,
+        approved=("Mathematics",),
+        proposed={"Philosophy": ("2026-08-07", "cursor")},
+    )
+
+    updated = reject_deck("Philosophy", load_taxonomy(path), path)
+
+    assert updated.proposed_decks == {}
+    assert updated.approved_decks == ["Mathematics"]
+    reloaded = load_taxonomy(path)
+    assert reloaded.proposed_decks == {}
+    assert reloaded.approved_decks == ["Mathematics"]
+
+
+def test_reject_unknown_proposed_deck_errors(tmp_path):
+    path = tax_file(tmp_path, approved=("Mathematics",))
+    with pytest.raises(SettingsError, match="not a proposed deck"):
+        reject_deck("Nope", load_taxonomy(path), path)
+
+
+# ------------------------------------------------------------------- categories
+
+def test_add_category_appends_and_persists(tmp_path):
+    path = tax_file(tmp_path, categories=("Git",))
+
+    updated = add_category("AI/ML", load_taxonomy(path), path)
+
+    assert updated.categories == ["Git", "AI/ML"]
+    assert load_taxonomy(path).categories == ["Git", "AI/ML"]
+
+
+def test_add_duplicate_category_errors(tmp_path):
+    path = tax_file(tmp_path, categories=("Git",))
+    with pytest.raises(SettingsError, match="already"):
+        add_category(" Git ", load_taxonomy(path), path)
+
+
+def test_add_empty_category_errors(tmp_path):
+    path = tax_file(tmp_path)
+    with pytest.raises(SettingsError, match="empty"):
+        add_category("  ", load_taxonomy(path), path)
+
+
+def test_remove_category_persists(tmp_path):
+    path = tax_file(tmp_path, categories=("Git", "AI/ML"))
+
+    updated = remove_category("Git", load_taxonomy(path), path)
+
+    assert updated.categories == ["AI/ML"]
+    assert load_taxonomy(path).categories == ["AI/ML"]
+
+
+def test_remove_unknown_category_errors(tmp_path):
+    path = tax_file(tmp_path, categories=("Git",))
+    with pytest.raises(SettingsError, match="not a category"):
+        remove_category("Nope", load_taxonomy(path), path)
 
 
 # ------------------------------------------------------------------- deck_usage

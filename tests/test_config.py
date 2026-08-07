@@ -62,7 +62,6 @@ def test_alternate_config_file_loaded(tmp_path):
     config_file.write_text(
         'source_file = "/tmp/x.md"\n'
         'anki_connect_url = "http://127.0.0.1:9999"\n'
-        'deck_allowlist = ["A", "B"]\n'
         'unknown_deck = "warn"\n'
         "[logging]\n"
         'level = "DEBUG"\n'
@@ -72,10 +71,16 @@ def test_alternate_config_file_loaded(tmp_path):
     cfg = load_config(config_file)
     assert cfg.source_file == "/tmp/x.md"
     assert cfg.anki_connect_url == "http://127.0.0.1:9999"
-    assert cfg.deck_allowlist == ["A", "B"]
     assert cfg.unknown_deck == "warn"
     assert cfg.log_level == "DEBUG"
     assert cfg.log_file == "/tmp/fc.log"
+
+
+def test_leftover_deck_allowlist_errors_with_migration_hint(tmp_path):
+    config_file = tmp_path / "old.toml"
+    config_file.write_text('deck_allowlist = ["A"]\n', encoding="utf-8")
+    with pytest.raises(ConfigError, match="deck_allowlist has moved"):
+        load_config(config_file)
 
 
 def test_explicit_missing_config_errors(tmp_path):
@@ -87,7 +92,7 @@ def test_default_missing_config_gives_defaults(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     cfg = load_config(None)
     assert cfg.anki_connect_url == "http://127.0.0.1:8765"
-    assert "Software Engineering" in cfg.deck_allowlist
+    assert cfg.taxonomy_file == "~/.claude/personal/taxonomy.toml"
 
 
 def test_invalid_unknown_deck_value(tmp_path):

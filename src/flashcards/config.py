@@ -4,20 +4,11 @@ from __future__ import annotations
 
 import os
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 ENV_SOURCE = "FLASHCARDS_SOURCE"
 DEFAULT_CONFIG_PATH = Path("~/.config/flashcards/config.toml")
-
-DEFAULT_DECK_ALLOWLIST = [
-    "Software Engineering",
-    "Psychology",
-    "History",
-    "Politics",
-    "Mathematics",
-    "English",
-]
 
 VALID_UNKNOWN_DECK = ("error", "warn")
 VALID_UNKNOWN_CATEGORY = ("error", "warn")
@@ -34,7 +25,6 @@ class Config:
     source_file: str = ""
     anki_connect_url: str = "http://127.0.0.1:8765"
     taxonomy_file: str = DEFAULT_TAXONOMY_FILE
-    deck_allowlist: list[str] = field(default_factory=lambda: list(DEFAULT_DECK_ALLOWLIST))
     unknown_deck: str = "error"  # "error" | "warn"
     unknown_category: str = "error"  # "error" | "warn"
     log_level: str = "INFO"
@@ -60,11 +50,17 @@ def load_config(config_path: str | Path | None = None) -> Config:
     except tomllib.TOMLDecodeError as e:
         raise ConfigError(f"Invalid TOML in {path}: {e}") from e
 
+    if "deck_allowlist" in data:
+        raise ConfigError(
+            f"deck_allowlist has moved to the taxonomy file "
+            f"([decks].approved in ~/.claude/personal/taxonomy.toml) — "
+            f"remove the deck_allowlist line from {path}."
+        )
+
     cfg = Config()
     cfg.source_file = data.get("source_file", cfg.source_file)
     cfg.anki_connect_url = data.get("anki_connect_url", cfg.anki_connect_url)
     cfg.taxonomy_file = data.get("taxonomy_file", cfg.taxonomy_file)
-    cfg.deck_allowlist = data.get("deck_allowlist", cfg.deck_allowlist)
     cfg.unknown_deck = data.get("unknown_deck", cfg.unknown_deck)
     cfg.unknown_category = data.get("unknown_category", cfg.unknown_category)
     logging_section = data.get("logging", {})
@@ -93,10 +89,6 @@ def _toml_string(value: str) -> str:
     return f'"{escaped}"'
 
 
-def _toml_string_array(values: list[str]) -> str:
-    return "[" + ", ".join(_toml_string(v) for v in values) + "]"
-
-
 def render_config(config: Config) -> str:
     """Serialize a Config to TOML, in the same key order as config.example.toml."""
     return (
@@ -110,9 +102,7 @@ def render_config(config: Config) -> str:
         "# Shared taxonomy (categories + decks) read by all agents.\n"
         f"taxonomy_file = {_toml_string(config.taxonomy_file)}\n"
         "\n"
-        f"deck_allowlist = {_toml_string_array(config.deck_allowlist)}\n"
-        "\n"
-        '# "error" skips a card whose Deck is missing from the list above;\n'
+        '# "error" skips a card whose Deck is not in the taxonomy;\n'
         '# "warn" imports it anyway and logs a warning.\n'
         f"unknown_deck = {_toml_string(config.unknown_deck)}\n"
         "\n"

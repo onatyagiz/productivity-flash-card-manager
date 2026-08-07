@@ -37,6 +37,18 @@ def declaration(body: str, name: str) -> str:
     return ""
 
 
+# ----------------------------------------------------- taxonomy UI elements
+
+def test_config_panel_has_taxonomy_fields():
+    assert 'id="tax"' in INDEX, "config panel needs a taxonomy_file input"
+    assert 'id="unkcat"' in INDEX, "config panel needs an unknown_category select"
+
+
+def test_decks_panel_has_proposed_and_categories_sections():
+    assert 'id="proposed-list"' in INDEX
+    assert 'id="category-list"' in INDEX
+
+
 # ------------------------------------------------------------- the hidden bug
 
 def test_stack_sets_a_display_that_would_survive_the_hidden_attribute():

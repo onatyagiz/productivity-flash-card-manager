@@ -31,8 +31,11 @@ from flashcards.settings import (
     DEFAULT_LOG_LIMIT,
     PickCancelled,
     SettingsError,
+    add_category,
     add_deck,
     list_decks,
+    reject_deck,
+    remove_category,
     pick_file,
     read_log_lines,
     remove_deck,
@@ -52,6 +55,35 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 # Module-level so tests can monkeypatch without touching the handler class.
 def _personal_dir(config: Config) -> Path:
     return Path(config.taxonomy_file).expanduser().parent
+
+
+def _held_counts(config: Config, taxonomy) -> dict[str, int]:
+    """Pending cards per proposed deck, or empty when the source is unreadable."""
+    from flashcards.parser import parse_file
+    from flashcards.validator import partition_pending
+
+    try:
+        source = resolve_source(None, config)
+        cards, parse_issues, _ = parse_file(source)
+    except (ConfigError, SettingsError, OSError):
+        return {}
+    _, held, _ = partition_pending(cards, parse_issues, config, taxonomy)
+    counts: dict[str, int] = {}
+    for card in held:
+        counts[card.deck] = counts.get(card.deck, 0) + 1
+    return counts
+
+
+def _decks_payload(config: Config, taxonomy) -> dict[str, Any]:
+    held = _held_counts(config, taxonomy)
+    return {
+        "decks": list_decks(taxonomy),
+        "proposed": [
+            {"name": name, "added": entry.added, "by": entry.by,
+             "held": held.get(name, 0)}
+            for name, entry in taxonomy.proposed_decks.items()
+        ],
+    }
 
 
 def run_check(path: Path, config: Config) -> int:
@@ -100,7 +132,6 @@ def config_to_dict(config: Config) -> dict[str, Any]:
         "source_file": config.source_file,
         "anki_connect_url": config.anki_connect_url,
         "taxonomy_file": config.taxonomy_file,
-        "deck_allowlist": list(config.deck_allowlist),
         "unknown_deck": config.unknown_deck,
         "unknown_category": config.unknown_category,
         "logging": {
@@ -122,7 +153,6 @@ def config_from_body(body: dict[str, Any], current: Config | None = None) -> Con
             body.get("anki_connect_url", defaults.anki_connect_url)
         ),
         taxonomy_file=str(body.get("taxonomy_file", defaults.taxonomy_file)),
-        deck_allowlist=list(body.get("deck_allowlist") or []),
         unknown_deck=str(body.get("unknown_deck", "error")),
         unknown_category=str(body.get("unknown_category", defaults.unknown_category)),
         log_level=str(logging_section.get("level", "INFO")),
@@ -294,9 +324,8 @@ def create_server(
 
                 if method == "GET" and path == "/api/decks":
                     config = ctx.load()
-                    self._send(200, {
-                        "decks": list_decks(load_taxonomy(config.taxonomy_file)),
-                    })
+                    taxonomy = load_taxonomy(config.taxonomy_file)
+                    self._send(200, _decks_payload(config, taxonomy))
                     return
 
                 if method == "POST" and path == "/api/decks":
@@ -320,7 +349,30 @@ def create_server(
                     except PersonalRepoError as e:
                         self._json_error(409, str(e))
                         return
-                    self._send(200, {"decks": list_decks(updated)})
+                    self._send(200, _decks_payload(config, updated))
+                    return
+
+                if method == "DELETE" and path.startswith("/api/decks/proposed/"):
+                    name = unquote(path[len("/api/decks/proposed/"):])
+                    config = ctx.load()
+                    try:
+                        updated = reject_deck(
+                            name,
+                            load_taxonomy(config.taxonomy_file),
+                            config.taxonomy_file,
+                        )
+                        commit_and_push_if_repo(
+                            _personal_dir(config),
+                            f"taxonomy: reject deck {name.strip()!r}")
+                    except SettingsError as e:
+                        msg = str(e)
+                        code = 404 if "not a proposed deck" in msg.lower() else 400
+                        self._json_error(code, msg)
+                        return
+                    except PersonalRepoError as e:
+                        self._json_error(409, str(e))
+                        return
+                    self._send(200, _decks_payload(config, updated))
                     return
 
                 if method == "DELETE" and path.startswith("/api/decks/"):
@@ -346,7 +398,60 @@ def create_server(
                     except PersonalRepoError as e:
                         self._json_error(409, str(e))
                         return
-                    self._send(200, {"decks": list_decks(updated)})
+                    self._send(200, _decks_payload(config, updated))
+                    return
+
+                if method == "GET" and path == "/api/categories":
+                    config = ctx.load()
+                    taxonomy = load_taxonomy(config.taxonomy_file)
+                    self._send(200, {"categories": list(taxonomy.categories)})
+                    return
+
+                if method == "POST" and path == "/api/categories":
+                    assert body is not None
+                    name = str(body.get("name", ""))
+                    config = ctx.load()
+                    try:
+                        updated = add_category(
+                            name,
+                            load_taxonomy(config.taxonomy_file),
+                            config.taxonomy_file,
+                        )
+                        commit_and_push_if_repo(
+                            _personal_dir(config),
+                            f"taxonomy: add category {name.strip()!r}")
+                    except SettingsError as e:
+                        msg = str(e)
+                        code = 409 if "already" in msg.lower() else 400
+                        self._json_error(code, msg)
+                        return
+                    except PersonalRepoError as e:
+                        self._json_error(409, str(e))
+                        return
+                    self._send(200, {"categories": list(updated.categories)})
+                    return
+
+                if method == "DELETE" and path.startswith("/api/categories/"):
+                    name = unquote(path[len("/api/categories/"):])
+                    config = ctx.load()
+                    try:
+                        updated = remove_category(
+                            name,
+                            load_taxonomy(config.taxonomy_file),
+                            config.taxonomy_file,
+                        )
+                        commit_and_push_if_repo(
+                            _personal_dir(config),
+                            f"taxonomy: remove category {name.strip()!r}")
+                    except SettingsError as e:
+                        msg = str(e)
+                        code = 404 if "not a category" in msg.lower() else 400
+                        self._json_error(code, msg)
+                        return
+                    except PersonalRepoError as e:
+                        self._json_error(409, str(e))
+                        return
+                    self._send(200, {"categories": list(updated.categories)})
                     return
 
                 if method == "GET" and path == "/api/decks/suggest":

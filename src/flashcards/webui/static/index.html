@@ -60,6 +60,11 @@
         <label class="field__label" for="url">AnkiConnect URL</label>
         <input class="input input--mono" id="url">
       </div>
+      <div class="field">
+        <label class="field__label" for="tax">Taxonomy file</label>
+        <input class="input input--mono" id="tax">
+        <span class="field__hint">Shared categories &amp; decks, read by all agents.</span>
+      </div>
       <p class="field__hint mono" id="config-path-label"></p>
     </div>
     <div class="card stack">
@@ -67,6 +72,13 @@
       <div class="field">
         <label class="field__label" for="unk">Unknown deck</label>
         <select class="select" id="unk">
+          <option value="error">error — skip the card and report it</option>
+          <option value="warn">warn — import anyway, log a warning</option>
+        </select>
+      </div>
+      <div class="field">
+        <label class="field__label" for="unkcat">Unknown category</label>
+        <select class="select" id="unkcat">
           <option value="error">error — skip the card and report it</option>
           <option value="warn">warn — import anyway, log a warning</option>
         </select>
@@ -100,7 +112,7 @@
   <section class="panel stack" id="decks" role="tabpanel" hidden>
     <div class="card stack">
       <div class="card__head">
-        <h2>Deck allowlist <span class="tab__count" id="decks-count">0</span></h2>
+        <h2>Approved decks <span class="tab__count" id="decks-count">0</span></h2>
         <button class="btn btn--sm" id="btn-suggest" type="button">Suggest from source</button>
       </div>
       <ul class="deck-list" id="deck-list"></ul>
@@ -109,6 +121,25 @@
         <button class="btn btn--primary" type="submit">Add</button>
       </form>
       <div id="suggest-box" class="stack" hidden></div>
+    </div>
+    <div class="card stack" id="proposed-card" hidden>
+      <div class="card__head">
+        <h2>Proposed decks <span class="tab__count" id="proposed-count">0</span></h2>
+      </div>
+      <p class="field__hint">Suggested by agents; cards using them are held from
+        Anki until you promote the deck.</p>
+      <ul class="deck-list" id="proposed-list"></ul>
+    </div>
+    <div class="card stack">
+      <div class="card__head">
+        <h2>Categories <span class="tab__count" id="categories-count">0</span></h2>
+      </div>
+      <p class="field__hint">Open list — agents may add to it directly.</p>
+      <ul class="deck-list" id="category-list"></ul>
+      <form class="row" id="cat-add-form">
+        <input class="input input--mono" id="cat-new" placeholder="New category, e.g. AI/ML" aria-label="New category name">
+        <button class="btn btn--primary" type="submit">Add</button>
+      </form>
     </div>
   </section>
 

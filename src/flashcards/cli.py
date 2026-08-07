@@ -43,7 +43,9 @@ from .validator import log_held_cards, partition_pending, validate_cards
 CONFIG_KEYS = {
     "source_file": "source_file",
     "anki_connect_url": "anki_connect_url",
+    "taxonomy_file": "taxonomy_file",
     "unknown_deck": "unknown_deck",
+    "unknown_category": "unknown_category",
     "logging.level": "log_level",
     "logging.file": "log_file",
 }

@@ -8,9 +8,7 @@ anki_connect_url = "http://127.0.0.1:8765"
 # Shared taxonomy (categories + decks) read by all agents.
 taxonomy_file = "~/.claude/personal/taxonomy.toml"
 
-deck_allowlist = ["Software Engineering", "Psychology", "History", "Politics", "Mathematics", "English"]
-
-# What to do when a card's Deck is not in the allowlist: "error" or "warn"
+# What to do when a card's Deck is not in the taxonomy: "error" or "warn"
 unknown_deck = "error"
 
 # Same policy for a Category missing from the taxonomy file.

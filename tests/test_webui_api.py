@@ -91,11 +91,14 @@ def api(tmp_path):
     source = write_source(tmp_path, ["Mathematics"])
     log = tmp_path / "test.log"
     log.write_text(LOG, encoding="utf-8")
-    tax = write_taxonomy(tmp_path, approved=("Mathematics",))
+    tax = write_taxonomy(
+        tmp_path,
+        approved=("Mathematics",),
+        proposed={"Philosophy": ("2026-08-07", "cursor")},
+    )
     cfg = write_config(
         tmp_path,
         source_file=str(source),
-        deck_allowlist=["Mathematics"],
         taxonomy_file=str(tax),
         log_file=str(log),
     )
@@ -142,8 +145,10 @@ def test_get_config_returns_saved_values_and_path(api):
     assert status == 200
     assert body["path"] == str(api["config_path"])
     assert body["config"]["source_file"] == str(api["source"])
-    assert body["config"]["deck_allowlist"] == ["Mathematics"]
+    assert body["config"]["taxonomy_file"] == str(api["taxonomy_path"])
+    assert "deck_allowlist" not in body["config"]
     assert body["config"]["unknown_deck"] == "error"
+    assert body["config"]["unknown_category"] == "error"
     assert body["config"]["logging"]["level"] == "INFO"
     assert body["config"]["logging"]["file"] == str(api["log"])
 
@@ -152,8 +157,9 @@ def test_put_config_persists(api):
     status, body = _request(api["base"], "PUT", "/api/config", {
         "source_file": str(api["source"]),
         "anki_connect_url": "http://127.0.0.1:9999",
-        "deck_allowlist": ["Mathematics", "English"],
+        "taxonomy_file": str(api["taxonomy_path"]),
         "unknown_deck": "warn",
+        "unknown_category": "warn",
         "logging": {"level": "DEBUG", "file": str(api["log"])},
     })
 
@@ -161,9 +167,23 @@ def test_put_config_persists(api):
     loaded = load_config(api["config_path"])
     assert loaded.anki_connect_url == "http://127.0.0.1:9999"
     assert loaded.unknown_deck == "warn"
+    assert loaded.unknown_category == "warn"
     assert loaded.log_level == "DEBUG"
-    assert loaded.deck_allowlist == ["Mathematics", "English"]
+    assert loaded.taxonomy_file == str(api["taxonomy_path"])
     assert body["config"]["anki_connect_url"] == "http://127.0.0.1:9999"
+
+
+def test_put_config_without_taxonomy_key_preserves_it(api):
+    """A partial form must not silently reset taxonomy_file to the default."""
+    status, _ = _request(api["base"], "PUT", "/api/config", {
+        "source_file": str(api["source"]),
+        "anki_connect_url": "http://127.0.0.1:8765",
+        "unknown_deck": "error",
+        "logging": {"level": "INFO", "file": str(api["log"])},
+    })
+
+    assert status == 200
+    assert load_config(api["config_path"]).taxonomy_file == str(api["taxonomy_path"])
 
 
 def test_put_config_rejects_bad_unknown_deck_without_writing(api):
@@ -173,7 +193,7 @@ def test_put_config_rejects_bad_unknown_deck_without_writing(api):
     status, body = _request(api["base"], "PUT", "/api/config", {
         "source_file": str(api["source"]),
         "anki_connect_url": "http://127.0.0.1:8765",
-        "deck_allowlist": ["Mathematics"],
+        "taxonomy_file": str(api["taxonomy_path"]),
         "unknown_deck": "explode",
         "logging": {"level": "INFO", "file": str(api["log"])},
     })
@@ -237,12 +257,119 @@ def test_delete_unknown_deck_returns_404(api):
     assert "not an approved deck" in str(body).lower()
 
 
+def test_get_decks_includes_proposed_metadata(api):
+    status, body = _request(api["base"], "GET", "/api/decks")
+
+    assert status == 200
+    assert body["decks"] == ["Mathematics"]
+    (entry,) = body["proposed"]
+    assert entry["name"] == "Philosophy"
+    assert entry["added"] == "2026-08-07"
+    assert entry["by"] == "cursor"
+    assert entry["held"] == 0  # no pending card uses it
+
+
+def test_get_decks_counts_held_cards(api, tmp_path):
+    source = write_source(tmp_path, ["Mathematics", "Philosophy", "Philosophy"])
+    save_config(
+        Config(
+            source_file=str(source),
+            taxonomy_file=str(api["taxonomy_path"]),
+            log_file=str(api["log"]),
+        ),
+        api["config_path"],
+    )
+
+    status, body = _request(api["base"], "GET", "/api/decks")
+
+    assert status == 200
+    (entry,) = body["proposed"]
+    assert entry["held"] == 2
+
+
+def test_post_decks_promotes_a_proposed_deck(api):
+    from flashcards.taxonomy import load_taxonomy
+
+    status, body = _request(api["base"], "POST", "/api/decks", {"name": "Philosophy"})
+
+    assert status == 200
+    assert "Philosophy" in body["decks"]
+    assert body["proposed"] == []
+    reloaded = load_taxonomy(api["taxonomy_path"])
+    assert "Philosophy" in reloaded.approved_decks
+    assert reloaded.proposed_decks == {}
+
+
+def test_delete_proposed_deck_rejects_it(api):
+    from flashcards.taxonomy import load_taxonomy
+
+    status, body = _request(
+        api["base"], "DELETE", f"/api/decks/proposed/{quote('Philosophy', safe='')}",
+    )
+
+    assert status == 200
+    assert body["proposed"] == []
+    reloaded = load_taxonomy(api["taxonomy_path"])
+    assert reloaded.proposed_decks == {}
+    assert "Philosophy" not in reloaded.approved_decks
+
+
+def test_delete_unknown_proposed_deck_returns_404(api):
+    status, body = _request(
+        api["base"], "DELETE", f"/api/decks/proposed/{quote('Nope', safe='')}",
+    )
+    assert status == 404
+    assert "not a proposed deck" in str(body).lower()
+
+
+# ----------------------------------------------------------------- categories
+
+def test_get_categories_lists_names(api):
+    status, body = _request(api["base"], "GET", "/api/categories")
+    assert status == 200
+    assert body["categories"] == ["Cat"]
+
+
+def test_post_categories_adds_and_persists(api):
+    from flashcards.taxonomy import load_taxonomy
+
+    status, body = _request(api["base"], "POST", "/api/categories", {"name": "Git"})
+
+    assert status == 200
+    assert body["categories"] == ["Cat", "Git"]
+    assert load_taxonomy(api["taxonomy_path"]).categories == ["Cat", "Git"]
+
+
+def test_post_duplicate_category_returns_409(api):
+    status, body = _request(api["base"], "POST", "/api/categories", {"name": "Cat"})
+    assert status == 409
+    assert "already" in str(body).lower()
+
+
+def test_delete_category_removes_and_persists(api):
+    from flashcards.taxonomy import load_taxonomy
+
+    status, body = _request(
+        api["base"], "DELETE", f"/api/categories/{quote('Cat', safe='')}",
+    )
+
+    assert status == 200
+    assert body["categories"] == []
+    assert load_taxonomy(api["taxonomy_path"]).categories == []
+
+
+def test_delete_unknown_category_returns_404(api):
+    status, body = _request(
+        api["base"], "DELETE", f"/api/categories/{quote('Nope', safe='')}",
+    )
+    assert status == 404
+
+
 def test_get_decks_suggest_returns_unknown_pending(api, tmp_path):
     source = write_source(tmp_path, ["Mathematics", "Statistics", "Statistics"])
     save_config(
         Config(
             source_file=str(source),
-            deck_allowlist=["Mathematics"],
             taxonomy_file=str(api["taxonomy_path"]),
             log_file=str(api["log"]),
         ),
