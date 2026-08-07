@@ -91,6 +91,11 @@ h3 { font-size: 13px; color: var(--text-dim); font-weight: 600;
 
 code, .mono { font-family: var(--mono); font-size: 12.5px; }
 
+/* Tab panels are .stack flex containers, and any author rule outranks the
+   browser's own [hidden] { display: none }. Without this, hiding a panel has
+   no effect and all three render at once. */
+[hidden] { display: none !important; }
+
 .sr-only {
   position: absolute; width: 1px; height: 1px;
   padding: 0; margin: -1px; overflow: hidden;

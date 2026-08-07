@@ -1,0 +1,88 @@
+"""The static control panel assets.
+
+Switching tabs sets the `hidden` attribute on a panel, but the panels also carry
+`.stack`, which declares `display: flex`. Any author rule beats the browser's
+built-in `[hidden] { display: none }`, so the stylesheet has to win that fight
+explicitly — otherwise every panel stays on screen at once and the tabs look
+like they do nothing.
+"""
+
+from __future__ import annotations
+
+import re
+
+from flashcards.webui.server import STATIC_DIR
+
+CSS = (STATIC_DIR / "app.css").read_text(encoding="utf-8")
+INDEX = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+
+
+def rule_body(css: str, selector: str) -> str | None:
+    """The declaration block for a selector, whether alone or in a group.
+
+    Comments are stripped first: prose about CSS tends to contain braces.
+    """
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)
+    for match in re.finditer(r"([^{}]+)\{([^{}]*)\}", css):
+        if selector in (s.strip() for s in match.group(1).split(",")):
+            return match.group(2)
+    return None
+
+
+def declaration(body: str, name: str) -> str:
+    for decl in body.split(";"):
+        prop, _, value = decl.partition(":")
+        if prop.strip() == name:
+            return value.strip()
+    return ""
+
+
+# ------------------------------------------------------------- the hidden bug
+
+def test_stack_sets_a_display_that_would_survive_the_hidden_attribute():
+    """Guards the premise of the test below: panels are flex containers."""
+    body = rule_body(CSS, ".stack")
+    assert body is not None, ".stack rule went missing"
+    assert declaration(body, "display") == "flex"
+
+
+def test_stylesheet_hides_elements_carrying_the_hidden_attribute():
+    body = rule_body(CSS, "[hidden]")
+    assert body is not None, (
+        "no [hidden] rule: panels keep .stack's display:flex and every tab "
+        "panel renders at once"
+    )
+    assert declaration(body, "display").startswith("none")
+
+
+def test_hidden_outranks_the_stack_display():
+    """Equal specificity would let whichever rule comes last win, so the
+    override is pinned with !important rather than relying on source order."""
+    body = rule_body(CSS, "[hidden]")
+    assert body is not None
+    assert "!important" in declaration(body, "display")
+
+
+# ----------------------------------------------------------- markup wiring
+
+def test_every_tab_targets_an_existing_panel():
+    targets = re.findall(r'data-tab="([^"]+)"', INDEX)
+    assert targets, "no tabs found in index.html"
+
+    ids = set(re.findall(r'<section[^>]*\bid="([^"]+)"', INDEX))
+    assert set(targets) <= ids, f"tabs point at missing panels: {set(targets) - ids}"
+
+
+def test_only_the_selected_tab_panel_starts_visible():
+    sections = re.findall(r'<section[^>]*\bid="(config|decks|logs)"[^>]*>', INDEX)
+    assert set(sections) == {"config", "decks", "logs"}
+
+    visible = [
+        sid
+        for sid, tag in (
+            (s, re.search(rf'<section[^>]*\bid="{s}"[^>]*>', INDEX).group(0))
+            for s in sections
+        )
+        if "hidden" not in tag
+    ]
+    assert visible == ["config"], f"expected only config open on load, got {visible}"
