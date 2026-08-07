@@ -69,9 +69,9 @@ flashcards export-csv -o pending.csv
 # ... import pending.csv in Anki (File → Import), then:
 flashcards mark-imported --from-csv pending.csv
 
-# One-time backfill for legacy cards (fills empty Deck, adds Imported lines)
-flashcards migrate --deck "Software Engineering" --dry-run
-flashcards migrate --deck "Software Engineering"
+# Add the metadata lines old cards are missing (also in the UI, under "More…")
+flashcards reformat --dry-run
+flashcards reformat
 ```
 
 ### CSV import settings in Anki
@@ -91,11 +91,20 @@ Failures are per-card: a card that Anki rejects stays pending and is retried nex
 
 ```bash
 cp ~/.claude/personal/new-concepts.md ~/.claude/personal/new-concepts.md.bak
-flashcards migrate --deck "Software Engineering"   # backfill Deck + Imported
+flashcards reformat                                 # add the missing metadata lines
+# ... fill in the blank Deck: lines by hand ...
 flashcards check                                    # should report 0 errors
 flashcards sync --dry-run                           # preview
 flashcards sync                                     # import for real
 ```
+
+### Reformat
+
+`flashcards reformat` gives every card the metadata lines the format declares, inserting whatever is absent and leaving everything that already exists untouched — nothing is reordered, rewritten or removed. `--dry-run` prints the diff without writing.
+
+It never fills in a value, so a card with no deck gets an empty `* **Deck:**` line rather than a guess. Those cards keep getting skipped by `sync` until you name a deck; the log says which ones.
+
+The expected layout lives in [src/flashcards/formats/default.json](src/flashcards/formats/default.json). Adding a JSON file to that directory defines another format, selectable with `--format <name>`.
 
 ## Desktop shortcut (macOS)
 
@@ -126,12 +135,12 @@ First launch may show a Gatekeeper prompt: right-click the app → **Open** once
 - `Cannot reach AnkiConnect` — Anki isn't running or the add-on isn't installed. Use `export-csv` as a fallback, or `scripts/start-anki.sh` first. From the UI, Sync tries to start Anki automatically.
 - `flashcards check` still lists every schema/allowlist problem without importing anything.
 - Set `logging.file = ""` in config to disable the log file (stderr only).
-- Blank `Deck:` on a card skips with `missing Deck` even if that topic is on the allowlist — `Category` is the Anki tag; `Deck` must name the deck.
+- Blank `Deck:` on a card skips with `missing Deck` even if that topic is on the allowlist — `Category` is the Anki tag; `Deck` must name the deck. `reformat` adds the line but deliberately leaves the value to you.
 
 ## Development
 
 ```bash
-.venv/bin/python -m pytest    # 74 tests, no live Anki needed
+.venv/bin/python -m pytest    # 221 tests, no live Anki needed
 ```
 
-Layout: `src/flashcards/` — `parser` (Markdown → cards), `validator` (schema + allowlist), `writeback` (surgical `Imported:` edits), `anki` (AnkiConnect client), `sync` / `csv_io` / `migrate` (commands), `cli` (argparse wiring).
+Layout: `src/flashcards/` — `parser` (Markdown → cards), `validator` (schema + allowlist), `card_format` + `formats/*.json` (the expected card layout), `writeback` (surgical `Imported:` edits), `anki` (AnkiConnect client), `sync` / `csv_io` / `reformat` (commands), `cli` (argparse wiring).

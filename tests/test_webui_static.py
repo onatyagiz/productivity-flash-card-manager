@@ -73,6 +73,29 @@ def test_every_tab_targets_an_existing_panel():
     assert set(targets) <= ids, f"tabs point at missing panels: {set(targets) - ids}"
 
 
+def test_run_output_keeps_its_line_breaks():
+    """The banner shows reformat diffs and SKIP lists; default white-space
+    collapses them into one unreadable paragraph."""
+    body = rule_body(CSS, ".banner__detail")
+    assert body is not None, ".banner__detail rule went missing"
+    assert declaration(body, "white-space") in ("pre-wrap", "pre-line", "pre")
+
+
+def test_reformat_is_wired_up_and_clickable():
+    """`data-run` is what app.js binds to; `disabled` would leave it inert."""
+    tag = re.search(r'<button[^>]*data-run="reformat"[^>]*>', INDEX)
+    assert tag is not None, "no reformat button in index.html"
+    assert "disabled" not in tag.group(0)
+
+
+def test_every_run_button_names_a_command_the_server_accepts():
+    from flashcards.webui.server import RUN_COMMANDS
+
+    commands = set(re.findall(r'data-run="([^"]+)"', INDEX))
+    assert commands, "no run buttons found in index.html"
+    assert commands <= RUN_COMMANDS, f"unknown commands: {commands - RUN_COMMANDS}"
+
+
 def test_only_the_selected_tab_panel_starts_visible():
     sections = re.findall(r'<section[^>]*\bid="(config|decks|logs)"[^>]*>', INDEX)
     assert set(sections) == {"config", "decks", "logs"}

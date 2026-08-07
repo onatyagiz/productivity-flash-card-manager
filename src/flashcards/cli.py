@@ -1,4 +1,4 @@
-"""flashcards CLI: check | sync | export-csv | mark-imported | migrate,
+"""flashcards CLI: check | sync | export-csv | mark-imported | reformat,
 plus the settings surface: config | decks | logs | ui."""
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ from pathlib import Path
 
 from . import __version__
 from .anki import AnkiClient, AnkiConnectError
+from .card_format import DEFAULT_FORMAT, CardFormatError, available_formats, load_format
 from .config import (
     DEFAULT_CONFIG_PATH,
     Config,
@@ -21,8 +22,8 @@ from .config import (
 )
 from .csv_io import run_export_csv, run_mark_imported
 from .logging_setup import logger, setup_logging
-from .migrate import run_migrate
 from .parser import parse_file
+from .reformat import run_reformat
 from .settings import (
     DEFAULT_LOG_LIMIT,
     SettingsError,
@@ -80,12 +81,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_mark.add_argument("--from-csv", help="only mark cards present in this exported CSV")
     p_mark.add_argument("--date", help="import date to record (default: today)")
 
-    p_migrate = sub.add_parser("migrate", parents=[common],
-                               help="backfill Deck and Imported fields on legacy cards")
-    p_migrate.add_argument("--deck", required=True,
-                           help="deck name to fill into cards with an empty Deck")
-    p_migrate.add_argument("--dry-run", action="store_true",
-                           help="print a diff without writing")
+    p_reformat = sub.add_parser("reformat", parents=[common],
+                                help="add the metadata lines old cards are missing")
+    p_reformat.add_argument("--format", default=DEFAULT_FORMAT,
+                            help=f"card format to conform to (default: {DEFAULT_FORMAT}; "
+                                 f"available: {', '.join(available_formats())})")
+    p_reformat.add_argument("--dry-run", action="store_true",
+                            help="print a diff without writing")
 
     # Settings commands. `common` goes on the leaf parsers only: putting it on
     # both a group and its leaves makes the leaf's default clobber the value
@@ -292,11 +294,13 @@ def main(argv: list[str] | None = None) -> int:
             run_mark_imported(path, from_csv, date=args.date)
             return 0
 
-        if args.command == "migrate":
-            run_migrate(path, args.deck, dry_run=args.dry_run)
+        if args.command == "reformat":
+            result = run_reformat(path, load_format(args.format), dry_run=args.dry_run)
+            if result.diff:
+                print(result.diff, end="")
             return 0
 
-    except (ConfigError, SettingsError) as e:
+    except (ConfigError, SettingsError, CardFormatError) as e:
         # Something the user can fix: a bad path, key, value, or deck name.
         logger.error("%s", e)
         return 2

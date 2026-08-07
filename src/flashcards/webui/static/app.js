@@ -372,7 +372,12 @@
     $("#btn-suggest").addEventListener("click", () => suggestDecks());
 
     $$("[data-run]").forEach((btn) => {
-      btn.addEventListener("click", () => startRun(btn.dataset.run));
+      btn.addEventListener("click", () => {
+        // Let the dropdown collapse so it doesn't cover the result banner.
+        const menu = btn.closest("details.menu");
+        if (menu) menu.open = false;
+        startRun(btn.dataset.run);
+      });
     });
 
     $$(".segmented__btn").forEach((btn) => {

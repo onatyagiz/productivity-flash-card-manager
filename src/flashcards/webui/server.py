@@ -17,6 +17,7 @@ from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
 from flashcards.anki import AnkiClient, AnkiConnectError
+from flashcards.card_format import DEFAULT_FORMAT, CardFormatError, load_format
 from flashcards.cli import cmd_check
 from flashcards.config import (
     Config,
@@ -37,6 +38,7 @@ from flashcards.settings import (
     start_anki,
     suggest_unknown_decks,
 )
+from flashcards.reformat import ReformatResult, run_reformat
 from flashcards.sync import run_sync
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -52,7 +54,11 @@ def run_sync_job(path: Path, config: Config, *, dry_run: bool = False) -> int:
     return 1 if (result.failed or result.skipped_invalid) else 0
 
 
-RUN_COMMANDS = frozenset({"check", "sync", "dry-run", "start-anki"})
+def run_reformat_job(path: Path, format_name: str = DEFAULT_FORMAT) -> ReformatResult:
+    return run_reformat(path, load_format(format_name))
+
+
+RUN_COMMANDS = frozenset({"check", "sync", "dry-run", "start-anki", "reformat"})
 
 
 @dataclass
@@ -408,6 +414,14 @@ def create_server(
                     path = resolve_source(None, config)
                     if command == "check":
                         exit_code = run_check(path, config)
+                    elif command == "reformat":
+                        # Markdown-only: no Anki involved.
+                        result = run_reformat_job(path)
+                        if result.diff:
+                            # Straight to the run output, not the logger: the
+                            # diff belongs in the status pane, not the log file.
+                            ctx.run.output.extend(result.diff.splitlines())
+                        exit_code = 0
                     elif command in ("sync", "dry-run"):
                         # Sync owns starting Anki: if AnkiConnect is down,
                         # launch it and wait rather than failing immediately.
@@ -428,7 +442,7 @@ def create_server(
                 ctx.run.output.append(str(e))
                 exit_code = 1
                 hard_failure = True
-            except (ConfigError, SettingsError) as e:
+            except (ConfigError, SettingsError, CardFormatError) as e:
                 ctx.run.output.append(str(e))
                 exit_code = 2
                 hard_failure = True

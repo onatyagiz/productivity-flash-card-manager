@@ -226,7 +226,14 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
 }
 .banner__body  { flex: 1; min-width: 0; }
 .banner__title { font-weight: 600; }
-.banner__detail { color: var(--text-dim); font-size: 13px; margin-top: 2px; }
+/* Run output is line-oriented — reformat diffs and sync SKIP lists are
+   unreadable as one wrapped paragraph. Capped so a long diff can't push the
+   rest of the page off screen. */
+.banner__detail {
+  color: var(--text-dim); font-size: 13px; margin-top: 2px;
+  white-space: pre-wrap;
+  max-height: 40vh; overflow: auto;
+}
 
 .banner--ok   { background: var(--ok-soft);   border-left-color: var(--ok); }
 .banner--warn { background: var(--warn-soft); border-left-color: var(--warn); }

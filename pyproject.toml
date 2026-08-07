@@ -19,7 +19,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-flashcards = ["webui/static/*"]
+flashcards = ["webui/static/*", "formats/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

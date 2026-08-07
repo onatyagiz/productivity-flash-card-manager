@@ -1,0 +1,12 @@
+{
+  "name": "default",
+  "version": 1,
+  "question_prefix": "**Q:**",
+  "answer_prefix": "**A:**",
+  "fields": [
+    { "key": "Category", "template": "* **Category:**" },
+    { "key": "Deck", "template": "* **Deck:**" },
+    { "key": "Added", "template": "* **Added:**" },
+    { "key": "Imported", "template": "* **Imported:**" }
+  ]
+}

@@ -417,3 +417,63 @@ def test_sync_starts_anki_before_importing(api, monkeypatch):
 
     assert calls == ["start", "sync"]
     assert body.get("exit_code") == 0
+
+
+LEGACY_SOURCE = """# cards
+
+**Q:** legacy question
+**A:** legacy answer
+* **Category:** Cat
+* **Deck:** Mathematics
+"""
+
+
+def wait_for_idle(base: str) -> dict:
+    for _ in range(50):
+        status, body = _request(base, "GET", "/api/run/status")
+        assert status == 200
+        if not body.get("busy"):
+            return body
+        threading.Event().wait(0.05)
+    pytest.fail("run never finished")
+
+
+def test_reformat_rewrites_the_source_without_starting_anki(api, monkeypatch):
+    """Reformat only edits Markdown, so it must not drag Anki into the run."""
+    from flashcards.webui import server as webui_server
+
+    def fail_start_anki(**_kwargs):
+        pytest.fail("reformat must not start Anki")
+
+    monkeypatch.setattr(webui_server, "start_anki", fail_start_anki)
+    api["source"].write_text(LEGACY_SOURCE, encoding="utf-8")
+
+    status, _ = _request(api["base"], "POST", "/api/run/reformat")
+    assert status == 200
+
+    body = wait_for_idle(api["base"])
+    assert body.get("exit_code") == 0
+    assert body.get("status") == "ok"
+    assert "* **Imported:**" in api["source"].read_text(encoding="utf-8")
+
+
+def test_reformat_puts_the_diff_in_the_run_output(api):
+    api["source"].write_text(LEGACY_SOURCE, encoding="utf-8")
+
+    status, _ = _request(api["base"], "POST", "/api/run/reformat")
+    assert status == 200
+
+    output = "\n".join(wait_for_idle(api["base"])["output"])
+    assert "+* **Imported:**" in output
+    assert "Reformatted 1 card(s)" in output
+
+
+def test_reformat_is_a_no_op_on_an_up_to_date_file(api):
+    before = api["source"].read_text(encoding="utf-8")
+
+    status, _ = _request(api["base"], "POST", "/api/run/reformat")
+    assert status == 200
+
+    body = wait_for_idle(api["base"])
+    assert body.get("exit_code") == 0
+    assert api["source"].read_text(encoding="utf-8") == before
