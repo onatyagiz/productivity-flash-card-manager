@@ -8,6 +8,11 @@ removed after completion).
 
 ## Next up (unscheduled)
 
+- **Browse… button for the taxonomy file**: the config panel's
+  `taxonomy_file` field is a bare text input, unlike Source file and Log
+  file which have a native file picker. Reuse the `/api/pick-file` endpoint
+  (new `kind: "toml"` filter) and the existing `browsePath` helper in
+  `app.js`.
 - **Deck-to-deck card migration**: move a selected set of cards from one
   Anki deck to another (AnkiConnect `changeDeck`), with a dry-run listing
   and Markdown `Deck:` lines updated to match. Prerequisite machinery for
