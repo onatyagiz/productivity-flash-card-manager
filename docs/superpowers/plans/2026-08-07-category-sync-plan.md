@@ -78,3 +78,18 @@ tests, then the implementation that turns them green.
 M1 → M2 → M3 → M4 → M5 → M6 → M7. M6 and M7 are independent of each other
 but both require M1–M5 deployed; M7 goes last so agents only get the new
 contract once the software enforces it.
+
+## Follow-up work (unscheduled)
+
+Noted 2026-08-07, after rollout. Both feed the future-work items in the spec
+(§7: subdeck hierarchy, card priority):
+
+- **Deck-to-deck card migration**: move a selected set of cards from one
+  Anki deck to another (AnkiConnect `changeDeck`), with a dry-run listing
+  and Markdown `Deck:` lines updated to match. Prerequisite machinery for
+  the subdeck-hierarchy migration.
+- **Anki scheduling-data research**: survey what AnkiConnect exposes for
+  rearranging cards — new-card queue positions (`due` on `queue == 0`),
+  per-preset `desiredRetention`, FSRS stability/retrievability per card —
+  and which write paths are safe (`setSpecificValueOfCard` guards,
+  `setDueDate`, `forgetCards`). Feeds the priority tiers design.
