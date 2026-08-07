@@ -110,14 +110,33 @@ this pointer, so CLAUDE.md can no longer drift from the file.
   with no other action. Rejection means renaming the deck on the affected
   cards — the sync report lists exactly which cards those are.
 
-## 4. Git setup
+## 4. Web UI changes
+
+The web UI currently edits `deck_allowlist`/`unknown_deck` in config and its
+deck tab manages that config list; removing `deck_allowlist` forces these
+changes:
+
+- **Config panel**: exposes `taxonomy_file` (path, validated to exist and
+  parse) plus the `unknown_category` / `unknown_deck` settings, which remain
+  config values.
+- **Deck tab**: list/add/remove operate on `[decks].approved` in
+  `taxonomy.toml` instead of config. The tab also shows `[decks.proposed]`
+  entries (name, date, proposing agent) with promote/reject actions and the
+  held-card count from the last sync report — making the review step two
+  clicks instead of a hand edit.
+- **Categories**: shown and editable in the UI as a plain list (categories
+  are open; no gating).
+- UI writes to `taxonomy.toml` go through the same auto-commit path as sync,
+  so the git-backed personal repo never accumulates uncommitted UI edits.
+
+## 5. Git setup
 
 `~/.claude/personal/` becomes its own git repository (scoped to that
 directory only, not all of `~/.claude`) with a **private** GitHub remote.
 `*.bak` files are gitignored. Consciously accepted trade-off: personal
 learning notes are stored on GitHub (private repo).
 
-## 5. One-time cleanup (migration)
+## 6. One-time cleanup (migration)
 
 Run once at rollout, with a dry-run mode:
 
@@ -129,7 +148,7 @@ Run once at rollout, with a dry-run mode:
   `AI`/`Machine_Learning` → `AI/ML` in tag-normalized form).
 - No standing alias machinery remains afterward.
 
-## 6. Future work (out of scope, designed for)
+## 7. Future work (out of scope, designed for)
 
 The claude.ai cowork job will write to its own inbox file (e.g.
 `inbox-claude-web.md`) in the repo instead of appending to
@@ -138,7 +157,7 @@ needs to accept additional input files. The job is also the natural weekly
 reconciler: review `[decks.proposed]`, flag category-list bloat or
 near-duplicate categories, and nag about held cards. Separate spec later.
 
-## 7. Error handling
+## 8. Error handling
 
 - Git conflict on pull → abort sync, tell the user to resolve in
   `~/.claude/personal`.
@@ -146,13 +165,16 @@ near-duplicate categories, and nag about held cards. Separate spec later.
 - Malformed `[decks.proposed]` entry → warn, ignore the entry, continue.
 - Held cards → never an error, but always visible in the sync report.
 
-## 8. Testing
+## 9. Testing
 
 Tests are written first (project rule):
 
 - `taxonomy.py`: valid file, malformed proposed entries, missing file.
 - Validator: listed/unknown outcomes for category; approved / proposed(held)
   / unknown outcomes for deck, including the sync-report held-card listing.
+- Web UI API: config round-trip including `taxonomy_file`; deck
+  list/add/remove against a fixture `taxonomy.toml`; promote/reject of
+  proposed decks; auto-commit on UI writes.
 - Sync git behavior: pull before, commit+push after, abort on conflict
   (against a temp fixture repo).
 - Cleanup script: dry-run output and idempotency (running twice changes
