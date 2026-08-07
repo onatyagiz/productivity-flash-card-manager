@@ -24,10 +24,13 @@ vocabulary is a shared multi-writer resource with no owner.
 ## Decision summary
 
 - **One source of truth**: `~/.claude/personal/categories.toml`, holding both
-  categories and decks, each split into `approved` and `proposed`.
-- **Prevention over repair**: strict two-tier vocabulary (no standing alias
-  map); a one-time cleanup migrates existing data.
-- **Held-back policy**: cards whose category or deck is only `proposed` are
+  categories and decks.
+- **Categories are open**: agents may add new categories to the list
+  directly, without approval. Decks are gated: two-tier
+  `approved`/`proposed`, promoted by the user.
+- **Prevention over repair**: no standing alias map; a one-time cleanup
+  migrates existing data.
+- **Held-back policy (decks only)**: cards whose deck is only `proposed` are
   NOT synced to Anki; they are listed loudly in the sync report until the
   entry is promoted or rejected.
 - **Git-backed personal dir**: `~/.claude/personal/` becomes its own git
@@ -38,27 +41,31 @@ vocabulary is a shared multi-writer resource with no owner.
 ## 1. The canonical file — `~/.claude/personal/categories.toml`
 
 ```toml
-[approved]
-categories = [
+[categories]
+# Open list: agents may add a new category here directly when nothing fits.
+names = [
   "Agile/PM", "AI/ML", "Data Engineering", "English", "Git",
   "Mathematics", "Psychology", "Python", "SAP/ABAP", "Testing/CI", "Tools",
 ]
-decks = [
+
+[decks]
+# Gated list: agents must NOT add here; new decks go to [decks.proposed].
+approved = [
   "Software Engineering", "Psychology", "History",
   "Politics", "Mathematics", "English",
 ]
 
-[proposed]
-# Agents append here when nothing in approved fits, e.g.:
-# "Rust" = { kind = "category", added = "2026-08-07", by = "cursor" }
+[decks.proposed]
+# Agents append here when no approved deck fits, e.g.:
+# "Philosophy" = { added = "2026-08-07", by = "cursor" }
 ```
 
-Decks are included because agents fill in the `Deck:` field too and it has the
-same multi-writer drift risk; this file replaces `deck_allowlist`.
-
-Proposed entries are inline tables keyed by the proposed name, with `kind`
-(`"category"` or `"deck"`), `added` (date), and `by` (agent name) fields.
-On promotion the name moves into the `approved` list matching its `kind`.
+Decks are included because agents fill in the `Deck:` field too; this file
+replaces `deck_allowlist`. The asymmetry is deliberate: a category is just an
+Anki tag (cheap, reversible), while a deck is a structural Anki object the
+user manages, so only decks require approval. Proposed deck entries are
+inline tables keyed by the deck name, with `added` (date) and `by` (agent
+name) fields; on promotion the name moves into `approved`.
 
 ## 2. Agent contract
 
@@ -66,10 +73,11 @@ CLAUDE.md (both the flashcard and the tasks rules), Cursor rules, and
 GEMINI.md each carry the same short paragraph:
 
 > Categories and decks live in `~/.claude/personal/categories.toml`. Read it
-> before assigning. Pick Category and Deck from `[approved]`. If nothing
-> fits, add an entry to `[proposed]` with today's date and your agent name,
-> and use that proposed name on the card — it will be held from Anki until
-> approved.
+> before assigning. Pick Category from `[categories]`; if nothing fits, add
+> the new category to that list and use it. Pick Deck from
+> `[decks].approved`; if no deck fits, add an entry to `[decks.proposed]`
+> with today's date and your agent name and use that deck name on the card —
+> the card will be held from Anki until the deck is approved.
 
 The two divergent lists currently inside CLAUDE.md are deleted in favor of
 this pointer, so CLAUDE.md can no longer drift from the file.
@@ -85,20 +93,22 @@ this pointer, so CLAUDE.md can no longer drift from the file.
   are removed; `unknown_deck` is re-added alongside a new `unknown_category`
   key (each `"error"` or `"warn"`), now validated against the vocabulary
   file instead of an inline allowlist.
-- **`validator.py`**: three-way check for both category and deck:
-  - **approved** → card syncs normally;
-  - **proposed** → card is *held back* (not sent to Anki) and listed in a
-    dedicated "held — awaiting promotion" section of the sync report;
-  - **unknown** (in neither list) → `error`/`warn` per config, matching the
-    existing pattern.
+- **`validator.py`**:
+  - Category (two-way): **listed** in `[categories]` → syncs; **unknown** →
+    `error`/`warn` per config. (Unknown means the agent skipped the
+    add-to-list step — likely a typo or a rule violation.)
+  - Deck (three-way): **approved** → syncs; **proposed** → card is *held
+    back* (not sent to Anki) and listed in a dedicated "held — awaiting deck
+    promotion" section of the sync report; **unknown** → `error`/`warn` per
+    config.
 - **`sync.py`**: runs `git pull` in `~/.claude/personal` before parsing;
   after a successful sync, auto-commits and pushes any local changes. A merge
   conflict or dirty-merge state aborts the sync with a clear message rather
   than proceeding on inconsistent files.
-- **Promotion flow**: moving a name from `[proposed]` to `[approved]` is a
-  plain file edit; held cards sync on the next run with no other action.
-  Rejection means renaming the category on the affected cards — the sync
-  report lists exactly which cards those are.
+- **Promotion flow (decks)**: moving a name from `[decks.proposed]` to
+  `[decks].approved` is a plain file edit; held cards sync on the next run
+  with no other action. Rejection means renaming the deck on the affected
+  cards — the sync report lists exactly which cards those are.
 
 ## 4. Git setup
 
@@ -125,15 +135,15 @@ The claude.ai cowork job will write to its own inbox file (e.g.
 `inbox-claude-web.md`) in the repo instead of appending to
 `new-concepts.md`, avoiding same-region merge conflicts; the parser only
 needs to accept additional input files. The job is also the natural weekly
-reconciler: review `[proposed]`, promote/reject, and nag about held cards.
-Separate spec later.
+reconciler: review `[decks.proposed]`, flag category-list bloat or
+near-duplicate categories, and nag about held cards. Separate spec later.
 
 ## 7. Error handling
 
 - Git conflict on pull → abort sync, tell the user to resolve in
   `~/.claude/personal`.
 - Missing `categories.toml` → error with a hint to create it (or run setup).
-- Malformed `[proposed]` entry → warn, ignore the entry, continue.
+- Malformed `[decks.proposed]` entry → warn, ignore the entry, continue.
 - Held cards → never an error, but always visible in the sync report.
 
 ## 8. Testing
@@ -141,8 +151,8 @@ Separate spec later.
 Tests are written first (project rule):
 
 - `vocabulary.py`: valid file, malformed proposed entries, missing file.
-- Validator: approved / proposed(held) / unknown outcomes for category and
-  deck independently, including the sync-report held-card listing.
+- Validator: listed/unknown outcomes for category; approved / proposed(held)
+  / unknown outcomes for deck, including the sync-report held-card listing.
 - Sync git behavior: pull before, commit+push after, abort on conflict
   (against a temp fixture repo).
 - Cleanup script: dry-run output and idempotency (running twice changes
