@@ -157,25 +157,22 @@ needs to accept additional input files. The job is also the natural weekly
 reconciler: review `[decks.proposed]`, flag category-list bloat or
 near-duplicate categories, and nag about held cards. Separate spec later.
 
-**Planned evolution — hierarchical taxonomy.** Categories relate to decks
-many-to-one (every current category has exactly one home deck), so a later
-revision nests categories under their deck in `taxonomy.toml`:
-
-```toml
-[decks."Software Engineering"]
-categories = ["Git", "Python", "Testing/CI", ...]
-```
-
-The card's `Deck:` field then becomes *derived* — agents assign only
-Category and the software infers Deck at sync time, making Category/Deck
-disagreement structurally impossible. Gating carries over naturally: adding
-a category under an existing deck stays open; creating a new deck node stays
-gated. As a presentation layer, the sync may additionally write Anki
-hierarchical tags (`Deck::Category`) so the tree is visible in Anki's
-browser; Anki *subdecks* are deliberately avoided (they fragment study
-sessions and multiply gated objects). Constraint accepted: each category
-belongs to exactly one deck. Migration from the flat format is mechanical —
-only `taxonomy.py` changes shape.
+**Planned evolution — hierarchy via Anki subdecks.** Categories relate to
+decks many-to-one (every current category has exactly one home deck), so a
+later revision moves the hierarchy into Anki's native deck paths: the card
+carries a single field, `Deck: Software Engineering::Git`, subsuming
+Category. `taxonomy.toml` becomes a tree of allowed paths, and the software
+does no category→deck mapping at all — it validates a path and passes it
+through. The open/gated asymmetry is expressed as tree depth: creating a new
+*top-level* deck goes through `proposed` + hold-back; adding a leaf under an
+existing parent is open. Studying stays flexible both ways — a parent deck
+interleaves its children automatically, while a leaf can be drilled alone
+from the deck screen. Consciously accepted costs: a heavier one-time
+migration (notes relocated to their new deck paths via AnkiConnect
+`changeDeck`, not just tag renames), a deliberate deviation from the
+"few decks, tags for topics" Anki doctrine (low risk at this scale under
+FSRS presets), and one deck path per card — cross-cutting labels, if ever
+needed, would reintroduce tags for that axis.
 
 ## 8. Error handling
 
