@@ -35,8 +35,9 @@ Copy `config.example.toml` to `~/.config/flashcards/config.toml` (or pass `--con
 ```toml
 source_file = "~/.claude/personal/new-concepts.md"
 anki_connect_url = "http://127.0.0.1:8765"
-deck_allowlist = ["Software Engineering", "Psychology", "History", "Politics"]
-unknown_deck = "error"   # or "warn"
+taxonomy_file = "~/.claude/personal/taxonomy.toml"
+unknown_deck = "error"       # or "warn"
+unknown_category = "error"   # or "warn"
 
 [logging]
 level = "INFO"
@@ -44,6 +45,29 @@ file = ""                # optional log file path
 ```
 
 The source file is resolved in this order: `--file` flag → `source_file` in config → `FLASHCARDS_SOURCE` env var.
+
+## The taxonomy
+
+Categories and decks live in one shared file, `~/.claude/personal/taxonomy.toml`,
+read by every card-writing agent (Claude Code, Cursor, Gemini, …) and by this
+tool:
+
+- **Categories are open** — `[categories].names` is a flat list any agent may
+  extend when nothing fits.
+- **Decks are gated** — agents pick from `[decks].approved`; a deck that
+  doesn't exist yet goes into `[decks.proposed]` (with date and agent name),
+  and cards using it are **held** out of Anki until you promote the deck
+  (`flashcards decks add <name>`, or the Promote button in the UI). Reject a
+  proposal in the UI or by deleting its line.
+
+When `~/.claude/personal` is a git repository, the tool pulls before every
+sync and auto-commits + pushes after any write — see
+`docs/personal-repo-setup.md`. Without a repo, git integration stays off.
+
+The one-time migration to canonical category names
+(calculus→Mathematics, AI/Machine Learning→AI/ML) lives in
+`scripts/migrate_categories.py` (dry-run by default; `--apply` to write,
+`--anki` to rename existing Anki tags).
 
 ## Commands
 
