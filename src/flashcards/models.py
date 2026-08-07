@@ -44,12 +44,13 @@ class SyncResult:
     added: int = 0
     failed: int = 0
     skipped: int = 0           # Anki-side duplicates, still marked imported
-    skipped_invalid: int = 0   # schema/allowlist failures, left pending
+    skipped_invalid: int = 0   # schema/taxonomy failures, left pending
+    held: int = 0              # proposed-deck cards awaiting promotion
     errors: list[str] = field(default_factory=list)
 
     def summary(self) -> str:
         return (
             f"parsed={self.parsed} pending={self.pending} added={self.added} "
             f"failed={self.failed} skipped={self.skipped} "
-            f"skipped_invalid={self.skipped_invalid}"
+            f"skipped_invalid={self.skipped_invalid} held={self.held}"
         )

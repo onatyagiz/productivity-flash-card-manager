@@ -13,24 +13,33 @@ from pathlib import Path
 from .config import Config
 from .logging_setup import logger
 from .parser import parse_file
-from .validator import log_skipped_cards, normalise_tag, partition_pending, validate_cards
+from .taxonomy import Taxonomy
+from .validator import (
+    log_held_cards,
+    log_skipped_cards,
+    normalise_tag,
+    partition_pending,
+    validate_cards,
+)
 from .writeback import set_imported, write_file_atomic
 
 CSV_FIELDS = ["Front", "Back", "Deck", "Tags"]
 
 
-def run_export_csv(path: Path, config: Config, out_path: Path) -> int:
+def run_export_csv(path: Path, config: Config, out_path: Path,
+                   taxonomy: Taxonomy) -> int:
     """Export valid pending cards to CSV. Returns number of cards exported.
     Does NOT modify the source file."""
     logger.info("Source file: %s", path)
     cards, parse_issues, _ = parse_file(path)
 
-    _, warnings = validate_cards(cards, config)
+    _, warnings = validate_cards(cards, config, taxonomy)
     for w in warnings:
         logger.warning("%s", w)
 
-    importable, blocked = partition_pending(cards, parse_issues, config)
+    importable, held, blocked = partition_pending(cards, parse_issues, config, taxonomy)
     log_skipped_cards(blocked, context="export-csv")
+    log_held_cards(held, taxonomy, context="export-csv")
 
     if not importable:
         logger.warning("No valid pending cards to export.")

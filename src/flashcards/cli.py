@@ -35,7 +35,8 @@ from .settings import (
     suggest_unknown_decks,
 )
 from .sync import run_sync
-from .validator import validate_cards
+from .taxonomy import TaxonomyError, load_taxonomy
+from .validator import log_held_cards, partition_pending, validate_cards
 
 # CLI key -> Config attribute. Dotted keys mirror the TOML layout.
 CONFIG_KEYS = {
@@ -136,10 +137,10 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def cmd_check(path: Path, config) -> int:
+def cmd_check(path: Path, config, taxonomy) -> int:
     logger.info("Source file: %s", path)
     cards, parse_issues, _ = parse_file(path)
-    errors, warnings = validate_cards(cards, config)
+    errors, warnings = validate_cards(cards, config, taxonomy)
     all_errors = parse_issues + errors
 
     for w in warnings:
@@ -147,9 +148,12 @@ def cmd_check(path: Path, config) -> int:
     for e in all_errors:
         logger.error("%s", e)
 
+    _, held, _ = partition_pending(cards, parse_issues, config, taxonomy)
+    log_held_cards(held, taxonomy, context="check")
+
     pending = sum(1 for c in cards if c.is_pending)
-    logger.info("parsed=%d pending=%d errors=%d warnings=%d",
-                len(cards), pending, len(all_errors), len(warnings))
+    logger.info("parsed=%d pending=%d errors=%d warnings=%d held=%d",
+                len(cards), pending, len(all_errors), len(warnings), len(held))
     return 1 if all_errors else 0
 
 
@@ -183,38 +187,45 @@ def cmd_config(args, config: Config) -> int:
 
 
 def cmd_decks(args, config: Config) -> int:
+    taxonomy = load_taxonomy(config.taxonomy_file)
+    taxonomy_path = Path(config.taxonomy_file).expanduser()
+
     if args.decks_command == "list":
-        decks = list_decks(config)
+        decks = list_decks(taxonomy)
         if not decks:
-            print("The deck allowlist is empty — every deck is accepted.")
+            print("The approved deck list is empty.")
             return 0
         for deck in decks:
             print(deck)
         return 0
 
     if args.decks_command == "add":
-        updated = add_deck(args.name, config, args.config)
-        print(f"Added {args.name.strip()!r}. "
-              f"Allowlist now: {', '.join(updated.deck_allowlist)}")
+        promoted = args.name.strip() in taxonomy.proposed_decks
+        updated = add_deck(args.name, taxonomy, taxonomy_path)
+        verb = "Promoted" if promoted else "Added"
+        print(f"{verb} {args.name.strip()!r}. "
+              f"Approved decks now: {', '.join(updated.approved_decks)}")
         return 0
 
     if args.decks_command == "remove":
-        updated = remove_deck(args.name, config, args.config)
+        updated = remove_deck(args.name, taxonomy, taxonomy_path)
         print(f"Removed {args.name.strip()!r}. "
-              f"Allowlist now: {', '.join(updated.deck_allowlist) or '(empty)'}")
+              f"Approved decks now: {', '.join(updated.approved_decks) or '(empty)'}")
         return 0
 
     if args.decks_command == "suggest":
         # The only settings command that needs the Markdown file.
-        suggestions = suggest_unknown_decks(resolve_source(args.file, config), config)
+        suggestions = suggest_unknown_decks(resolve_source(args.file, config), taxonomy)
         if not suggestions:
-            print("No unknown decks — every deck used by pending cards is allowlisted.")
+            print("No unknown decks — every deck used by pending cards is "
+                  "approved or proposed.")
             return 0
-        print(f"{len(suggestions)} deck(s) used by pending cards but not allowlisted:\n")
+        print(f"{len(suggestions)} deck(s) used by pending cards but not in "
+              "the taxonomy:\n")
         for suggestion in suggestions:
             hint = f"  (looks like {suggestion.near_match!r})" if suggestion.near_match else ""
             print(f"  {suggestion.name!r}  {suggestion.count} card(s){hint}")
-        print("\nAdd one with: flashcards decks add '<name>'")
+        print("\nApprove one with: flashcards decks add '<name>'")
         return 0
 
     return 2
@@ -278,15 +289,17 @@ def main(argv: list[str] | None = None) -> int:
         path = resolve_source(args.file, config)
 
         if args.command == "check":
-            return cmd_check(path, config)
+            return cmd_check(path, config, load_taxonomy(config.taxonomy_file))
 
         if args.command == "sync":
+            taxonomy = load_taxonomy(config.taxonomy_file)
             client = AnkiClient(config.anki_connect_url)
-            result = run_sync(path, config, client, dry_run=args.dry_run)
+            result = run_sync(path, config, client, taxonomy, dry_run=args.dry_run)
             return 1 if (result.failed or result.skipped_invalid) else 0
 
         if args.command == "export-csv":
-            run_export_csv(path, config, Path(args.output))
+            run_export_csv(path, config, Path(args.output),
+                           load_taxonomy(config.taxonomy_file))
             return 0
 
         if args.command == "mark-imported":
@@ -300,7 +313,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(result.diff, end="")
             return 0
 
-    except (ConfigError, SettingsError, CardFormatError) as e:
+    except (ConfigError, SettingsError, CardFormatError, TaxonomyError) as e:
         # Something the user can fix: a bad path, key, value, or deck name.
         logger.error("%s", e)
         return 2

@@ -20,6 +20,7 @@ from .anki import AnkiClient, AnkiConnectError
 from .config import DEFAULT_CONFIG_PATH, Config, save_config
 from .models import Card
 from .parser import parse_file
+from .taxonomy import Taxonomy, save_taxonomy
 
 # Module-level so tests can monkeypatch it without touching sys.
 PLATFORM = sys.platform
@@ -61,38 +62,43 @@ def ensure_user_config(config_path: str | Path | None = None, *,
 
 # ---------------------------------------------------------------------- decks
 
-def list_decks(config: Config) -> list[str]:
-    """The deck allowlist, as a copy the caller may freely mutate."""
-    return list(config.deck_allowlist)
+def list_decks(taxonomy: Taxonomy) -> list[str]:
+    """The approved decks, as a copy the caller may freely mutate."""
+    return list(taxonomy.approved_decks)
 
 
-def add_deck(name: str, config: Config,
-             config_path: str | Path | None = None) -> Config:
-    """Append a deck to the allowlist and persist. Returns the updated Config.
+def add_deck(name: str, taxonomy: Taxonomy,
+             taxonomy_path: str | Path) -> Taxonomy:
+    """Approve a deck in the taxonomy and persist. Returns the updated Taxonomy.
 
-    The Config passed in is never mutated — callers hold on to the returned one.
+    Adding a name that is currently in [decks.proposed] PROMOTES it: the entry
+    moves to approved. The Taxonomy passed in is never mutated.
     """
     deck = name.strip()
     if not deck:
         raise SettingsError("Deck name cannot be empty.")
-    if deck in (existing.strip() for existing in config.deck_allowlist):
-        raise SettingsError(f"Deck {deck!r} is already on the allowlist.")
+    if deck in (existing.strip() for existing in taxonomy.approved_decks):
+        raise SettingsError(f"Deck {deck!r} is already an approved deck.")
 
-    updated = replace(config, deck_allowlist=[*config.deck_allowlist, deck])
-    save_config(updated, config_path)
+    updated = replace(
+        taxonomy,
+        approved_decks=[*taxonomy.approved_decks, deck],
+        proposed_decks={n: e for n, e in taxonomy.proposed_decks.items() if n != deck},
+    )
+    save_taxonomy(updated, taxonomy_path)
     return updated
 
 
-def remove_deck(name: str, config: Config,
-                config_path: str | Path | None = None) -> Config:
-    """Drop a deck from the allowlist and persist. Returns the updated Config."""
+def remove_deck(name: str, taxonomy: Taxonomy,
+                taxonomy_path: str | Path) -> Taxonomy:
+    """Un-approve a deck in the taxonomy and persist. Returns the updated Taxonomy."""
     deck = name.strip()
-    remaining = [d for d in config.deck_allowlist if d.strip() != deck]
-    if len(remaining) == len(config.deck_allowlist):
-        raise SettingsError(f"Deck {deck!r} is not on the allowlist.")
+    remaining = [d for d in taxonomy.approved_decks if d.strip() != deck]
+    if len(remaining) == len(taxonomy.approved_decks):
+        raise SettingsError(f"Deck {deck!r} is not an approved deck.")
 
-    updated = replace(config, deck_allowlist=remaining)
-    save_config(updated, config_path)
+    updated = replace(taxonomy, approved_decks=remaining)
+    save_taxonomy(updated, taxonomy_path)
     return updated
 
 
@@ -138,19 +144,20 @@ def _near_match(name: str, allowlist: list[str]) -> str | None:
     return best if best_ratio >= NEAR_MATCH_RATIO else None
 
 
-def suggest_unknown_decks(source_path: str | Path, config: Config, *,
+def suggest_unknown_decks(source_path: str | Path, taxonomy: Taxonomy, *,
                           pending_only: bool = True) -> list[DeckSuggestion]:
-    """Decks used by pending cards but absent from the allowlist.
+    """Decks used by pending cards but absent from the taxonomy.
 
-    Ordered by card count descending, then name, so the deck blocking the most
-    cards is offered first. Nothing is added automatically.
+    Proposed decks are excluded — they are already in the pipeline. Ordered by
+    card count descending, then name, so the deck blocking the most cards is
+    offered first. Nothing is added automatically.
     """
     usage = deck_usage(source_path, pending_only=pending_only)
-    allowed = set(config.deck_allowlist)
-    unknown = {deck: n for deck, n in usage.items() if deck not in allowed}
+    known = set(taxonomy.approved_decks) | set(taxonomy.proposed_decks)
+    unknown = {deck: n for deck, n in usage.items() if deck not in known}
 
     return [
-        DeckSuggestion(deck, unknown[deck], _near_match(deck, config.deck_allowlist))
+        DeckSuggestion(deck, unknown[deck], _near_match(deck, taxonomy.approved_decks))
         for deck in sorted(unknown, key=lambda d: (-unknown[d], d))
     ]
 

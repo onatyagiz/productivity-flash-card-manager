@@ -6,9 +6,9 @@ from flashcards.csv_io import run_export_csv, run_mark_imported
 from flashcards.parser import parse_file
 
 
-def test_marks_cards_from_csv(valid_md, config, tmp_path):
+def test_marks_cards_from_csv(valid_md, config, taxonomy, tmp_path):
     out = tmp_path / "out.csv"
-    run_export_csv(valid_md, config, out)
+    run_export_csv(valid_md, config, out, taxonomy)
     count = run_mark_imported(valid_md, out, date="2026-07-31")
     assert count == 2
     cards, _, _ = parse_file(valid_md)
@@ -17,7 +17,7 @@ def test_marks_cards_from_csv(valid_md, config, tmp_path):
     assert pr.imported == "2026-07-31"
 
 
-def test_does_not_mark_cards_absent_from_csv(valid_md, config, tmp_path):
+def test_does_not_mark_cards_absent_from_csv(valid_md, config, taxonomy, tmp_path):
     out = tmp_path / "partial.csv"
     with open(out, "w", encoding="utf-8", newline="") as f:
         writer = csv.writer(f)
@@ -30,10 +30,10 @@ def test_does_not_mark_cards_absent_from_csv(valid_md, config, tmp_path):
     assert dissonance.is_pending
 
 
-def test_default_date_is_today(valid_md, config, tmp_path):
+def test_default_date_is_today(valid_md, config, taxonomy, tmp_path):
     import datetime
     out = tmp_path / "out.csv"
-    run_export_csv(valid_md, config, out)
+    run_export_csv(valid_md, config, out, taxonomy)
     run_mark_imported(valid_md, out)
     cards, _, _ = parse_file(valid_md)
     pr = next(c for c in cards if "Pull Request" in c.question)
@@ -54,9 +54,9 @@ def test_unknown_question_in_csv_warns_and_continues(valid_md, tmp_path, caplog)
     assert any("not found" in r.getMessage() for r in caplog.records)
 
 
-def test_idempotent_when_already_imported(valid_md, config, tmp_path):
+def test_idempotent_when_already_imported(valid_md, config, taxonomy, tmp_path):
     out = tmp_path / "out.csv"
-    run_export_csv(valid_md, config, out)
+    run_export_csv(valid_md, config, out, taxonomy)
     run_mark_imported(valid_md, out, date="2026-07-31")
     # Second run: same CSV, cards already imported → nothing marked.
     count = run_mark_imported(valid_md, out, date="2026-08-15")

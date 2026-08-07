@@ -4,7 +4,14 @@ from pathlib import Path
 
 import pytest
 
-from flashcards.taxonomy import TaxonomyError, load_taxonomy
+from flashcards.taxonomy import (
+    ProposedDeck,
+    Taxonomy,
+    TaxonomyError,
+    load_taxonomy,
+    render_taxonomy,
+    save_taxonomy,
+)
 
 VALID = """\
 [categories]
@@ -93,3 +100,34 @@ def test_tilde_expansion(tmp_path, monkeypatch):
     write_taxonomy(tmp_path, VALID)
     tax = load_taxonomy("~/taxonomy.toml")
     assert tax.categories == ["Git", "Python", "AI/ML"]
+
+
+# --------------------------------------------------------------- render/save
+
+def test_save_then_load_round_trips(tmp_path):
+    tax = Taxonomy(
+        categories=["Git", "AI/ML"],
+        approved_decks=["Software Engineering"],
+        proposed_decks={"Philosophy": ProposedDeck("2026-08-07", "cursor")},
+    )
+    path = save_taxonomy(tax, tmp_path / "t.toml")
+    loaded = load_taxonomy(path)
+    assert loaded.categories == tax.categories
+    assert loaded.approved_decks == tax.approved_decks
+    assert loaded.proposed_decks == tax.proposed_decks
+    assert loaded.warnings == []
+
+
+def test_render_quotes_special_characters(tmp_path):
+    tax = Taxonomy(
+        categories=['He said "hi"', "Testing/CI"],
+        approved_decks=["A/B"],
+    )
+    path = save_taxonomy(tax, tmp_path / "t.toml")
+    assert load_taxonomy(path).categories == tax.categories
+
+
+def test_render_keeps_agent_contract_header():
+    text = render_taxonomy(Taxonomy(categories=["Git"], approved_decks=["A"]))
+    assert text.startswith("#")
+    assert "[decks.proposed]" in text  # section present even when empty

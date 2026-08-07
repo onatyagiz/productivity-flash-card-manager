@@ -14,11 +14,17 @@ from .config import Config
 from .logging_setup import logger
 from .models import Card, SyncResult
 from .parser import parse_file
-from .validator import log_skipped_cards, partition_pending, validate_cards
+from .taxonomy import Taxonomy
+from .validator import (
+    log_held_cards,
+    log_skipped_cards,
+    partition_pending,
+    validate_cards,
+)
 from .writeback import set_imported, write_file_atomic
 
 
-def run_sync(path: Path, config: Config, client: AnkiClient,
+def run_sync(path: Path, config: Config, client: AnkiClient, taxonomy: Taxonomy,
              dry_run: bool = False, today: str | None = None) -> SyncResult:
     today = today or _dt.date.today().isoformat()
     result = SyncResult()
@@ -27,15 +33,17 @@ def run_sync(path: Path, config: Config, client: AnkiClient,
     cards, parse_issues, lines = parse_file(path)
     result.parsed = len(cards)
 
-    _, warnings = validate_cards(cards, config)
+    _, warnings = validate_cards(cards, config, taxonomy)
     for w in warnings:
         logger.warning("%s", w)
 
     pending = [c for c in cards if c.is_pending]
     result.pending = len(pending)
-    importable, blocked = partition_pending(cards, parse_issues, config)
+    importable, held, blocked = partition_pending(cards, parse_issues, config, taxonomy)
     result.skipped_invalid = len(blocked)
+    result.held = len(held)
     log_skipped_cards(blocked, context="sync")
+    log_held_cards(held, taxonomy, context="sync")
 
     if not pending:
         logger.info("No pending cards — nothing to do. %s", result.summary())
@@ -43,8 +51,11 @@ def run_sync(path: Path, config: Config, client: AnkiClient,
 
     if not importable:
         logger.warning(
-            "All %d pending card(s) are invalid — nothing imported. %s",
+            "None of the %d pending card(s) can be imported "
+            "(invalid=%d held=%d). %s",
             len(pending),
+            len(blocked),
+            len(held),
             result.summary(),
         )
         result.errors = [r for _, reasons in blocked for r in reasons]

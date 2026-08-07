@@ -35,8 +35,18 @@ CARD = """**Q:** {q}
 """
 
 
+def write_taxonomy(tmp_path: Path, **kwargs) -> Path:
+    from conftest import taxonomy_toml
+
+    path = tmp_path / "taxonomy.toml"
+    path.write_text(taxonomy_toml(**kwargs), encoding="utf-8")
+    return path
+
+
 def write_config(tmp_path: Path, **overrides) -> Path:
     overrides.setdefault("log_file", str(tmp_path / "test.log"))
+    if "taxonomy_file" not in overrides:
+        overrides["taxonomy_file"] = str(write_taxonomy(tmp_path))
     path = tmp_path / "config.toml"
     save_config(Config(**overrides), path)
     return path
@@ -81,10 +91,12 @@ def api(tmp_path):
     source = write_source(tmp_path, ["Mathematics"])
     log = tmp_path / "test.log"
     log.write_text(LOG, encoding="utf-8")
+    tax = write_taxonomy(tmp_path, approved=("Mathematics",))
     cfg = write_config(
         tmp_path,
         source_file=str(source),
         deck_allowlist=["Mathematics"],
+        taxonomy_file=str(tax),
         log_file=str(log),
     )
 
@@ -99,6 +111,7 @@ def api(tmp_path):
         "config_path": cfg,
         "source": source,
         "log": log,
+        "taxonomy_path": tax,
         "server": server,
         "tmp_path": tmp_path,
     }
@@ -173,32 +186,38 @@ def test_put_config_rejects_bad_unknown_deck_without_writing(api):
 
 # ---------------------------------------------------------------------- decks
 
-def test_get_decks_lists_allowlist(api):
+def test_get_decks_lists_approved(api):
     status, body = _request(api["base"], "GET", "/api/decks")
     assert status == 200
     assert body["decks"] == ["Mathematics"]
 
 
 def test_post_decks_adds_and_persists(api):
+    from flashcards.taxonomy import load_taxonomy
+
     status, body = _request(api["base"], "POST", "/api/decks", {"name": "Statistics"})
 
     assert status == 200
     assert "Statistics" in body["decks"]
-    assert load_config(api["config_path"]).deck_allowlist == [
+    assert load_taxonomy(api["taxonomy_path"]).approved_decks == [
         "Mathematics", "Statistics",
     ]
 
 
 def test_post_decks_duplicate_returns_409(api):
     """Plan checklist: duplicate → 409 with a clear message."""
+    from flashcards.taxonomy import load_taxonomy
+
     status, body = _request(api["base"], "POST", "/api/decks", {"name": "Mathematics"})
 
     assert status == 409
     assert "already" in str(body).lower()
-    assert load_config(api["config_path"]).deck_allowlist == ["Mathematics"]
+    assert load_taxonomy(api["taxonomy_path"]).approved_decks == ["Mathematics"]
 
 
 def test_delete_decks_removes_and_persists(api):
+    from flashcards.taxonomy import load_taxonomy
+
     _request(api["base"], "POST", "/api/decks", {"name": "English"})
 
     status, body = _request(
@@ -207,7 +226,7 @@ def test_delete_decks_removes_and_persists(api):
 
     assert status == 200
     assert "English" not in body["decks"]
-    assert load_config(api["config_path"]).deck_allowlist == ["Mathematics"]
+    assert load_taxonomy(api["taxonomy_path"]).approved_decks == ["Mathematics"]
 
 
 def test_delete_unknown_deck_returns_404(api):
@@ -215,7 +234,7 @@ def test_delete_unknown_deck_returns_404(api):
         api["base"], "DELETE", f"/api/decks/{quote('Nope', safe='')}",
     )
     assert status == 404
-    assert "not on the allowlist" in str(body).lower()
+    assert "not an approved deck" in str(body).lower()
 
 
 def test_get_decks_suggest_returns_unknown_pending(api, tmp_path):
@@ -224,6 +243,7 @@ def test_get_decks_suggest_returns_unknown_pending(api, tmp_path):
         Config(
             source_file=str(source),
             deck_allowlist=["Mathematics"],
+            taxonomy_file=str(api["taxonomy_path"]),
             log_file=str(api["log"]),
         ),
         api["config_path"],

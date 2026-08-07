@@ -74,3 +74,59 @@ def load_taxonomy(path: str | Path) -> Taxonomy:
                 "(needs added and by strings); ignored"
             )
     return taxonomy
+
+
+def _toml_string(value: str) -> str:
+    escaped = (
+        value.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("\n", "\\n")
+        .replace("\t", "\\t")
+    )
+    return f'"{escaped}"'
+
+
+def _toml_string_array(values: list[str]) -> str:
+    if not values:
+        return "[]"
+    inner = "".join(f"  {_toml_string(v)},\n" for v in values)
+    return "[\n" + inner + "]"
+
+
+HEADER = """\
+# Shared taxonomy for flashcards and tasks.
+# Read by all agents (Claude Code, Cursor, Gemini, ...) and by the
+# flashcards sync tool.
+# - Pick Category from [categories].names; if nothing fits, ADD it there
+#   and use it.
+# - Pick Deck from [decks].approved; if no deck fits, add an entry to
+#   [decks.proposed] with today's date and your agent name, and use that
+#   deck name on the card. The card is held from Anki until approved.
+"""
+
+
+def render_taxonomy(taxonomy: Taxonomy) -> str:
+    """Serialize a Taxonomy to TOML (stdlib tomllib reads but never writes)."""
+    lines = [
+        HEADER,
+        "[categories]",
+        f"names = {_toml_string_array(taxonomy.categories)}",
+        "",
+        "[decks]",
+        f"approved = {_toml_string_array(taxonomy.approved_decks)}",
+        "",
+        "[decks.proposed]",
+    ]
+    for name, entry in taxonomy.proposed_decks.items():
+        lines.append(
+            f"{_toml_string(name)} = {{ added = {_toml_string(entry.added)}, "
+            f"by = {_toml_string(entry.by)} }}"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def save_taxonomy(taxonomy: Taxonomy, path: str | Path) -> Path:
+    path = Path(path).expanduser()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(render_taxonomy(taxonomy), encoding="utf-8")
+    return path

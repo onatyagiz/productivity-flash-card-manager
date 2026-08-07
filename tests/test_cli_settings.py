@@ -15,6 +15,9 @@ import pytest
 
 from flashcards.cli import main
 from flashcards.config import Config, load_config, save_config
+from flashcards.taxonomy import load_taxonomy
+
+from conftest import taxonomy_toml
 
 LOG = """2026-08-04 16:24:03 INFO Source file: /tmp/cards.md
 2026-08-04 16:24:04 WARNING SKIP line 142 | What is a monad? | deck 'Statistics' not in allowlist
@@ -31,9 +34,17 @@ CARD = """**Q:** {q}
 """
 
 
+def write_taxonomy(tmp_path: Path, **kwargs) -> Path:
+    path = tmp_path / "taxonomy.toml"
+    path.write_text(taxonomy_toml(**kwargs), encoding="utf-8")
+    return path
+
+
 def write_config(tmp_path: Path, **overrides) -> Path:
-    """A config file whose logging stays inside tmp_path."""
+    """A config file whose logging and taxonomy stay inside tmp_path."""
     overrides.setdefault("log_file", str(tmp_path / "test.log"))
+    if "taxonomy_file" not in overrides:
+        overrides["taxonomy_file"] = str(write_taxonomy(tmp_path))
     path = tmp_path / "config.toml"
     save_config(Config(**overrides), path)
     return path
@@ -135,7 +146,8 @@ def test_config_set_rejects_an_invalid_log_level(tmp_path):
 # ------------------------------------------------------------- flashcards decks
 
 def test_decks_list_prints_each_deck(tmp_path, capsys):
-    cfg = write_config(tmp_path, deck_allowlist=["Mathematics", "English"])
+    tax = write_taxonomy(tmp_path, approved=("Mathematics", "English"))
+    cfg = write_config(tmp_path, taxonomy_file=str(tax))
 
     assert main(["decks", "list", "--config", str(cfg)]) == 0
 
@@ -144,50 +156,70 @@ def test_decks_list_prints_each_deck(tmp_path, capsys):
     assert "English" in out
 
 
-def test_decks_list_reports_an_empty_allowlist(tmp_path, capsys):
-    cfg = write_config(tmp_path, deck_allowlist=[])
+def test_decks_list_reports_an_empty_approved_list(tmp_path, capsys):
+    tax = write_taxonomy(tmp_path, approved=())
+    cfg = write_config(tmp_path, taxonomy_file=str(tax))
     assert main(["decks", "list", "--config", str(cfg)]) == 0
     assert "empty" in capsys.readouterr().out.lower()
 
 
 def test_decks_add_persists(tmp_path):
-    cfg = write_config(tmp_path, deck_allowlist=["Mathematics"])
+    tax = write_taxonomy(tmp_path, approved=("Mathematics",))
+    cfg = write_config(tmp_path, taxonomy_file=str(tax))
     assert main(["decks", "add", "Statistics", "--config", str(cfg)]) == 0
-    assert load_config(cfg).deck_allowlist == ["Mathematics", "Statistics"]
+    assert load_taxonomy(tax).approved_decks == ["Mathematics", "Statistics"]
 
 
 def test_decks_add_duplicate_errors(tmp_path, capsys):
-    cfg = write_config(tmp_path, deck_allowlist=["Mathematics"])
+    tax = write_taxonomy(tmp_path, approved=("Mathematics",))
+    cfg = write_config(tmp_path, taxonomy_file=str(tax))
     assert main(["decks", "add", "Mathematics", "--config", str(cfg)]) == 2
     assert "already" in capsys.readouterr().err
 
 
+def test_decks_add_promotes_a_proposed_deck(tmp_path):
+    tax = write_taxonomy(
+        tmp_path,
+        approved=("Mathematics",),
+        proposed={"Philosophy": ("2026-08-07", "cursor")},
+    )
+    cfg = write_config(tmp_path, taxonomy_file=str(tax))
+
+    assert main(["decks", "add", "Philosophy", "--config", str(cfg)]) == 0
+
+    reloaded = load_taxonomy(tax)
+    assert "Philosophy" in reloaded.approved_decks
+    assert "Philosophy" not in reloaded.proposed_decks
+
+
 def test_decks_remove_persists(tmp_path):
-    cfg = write_config(tmp_path, deck_allowlist=["Mathematics", "English"])
+    tax = write_taxonomy(tmp_path, approved=("Mathematics", "English"))
+    cfg = write_config(tmp_path, taxonomy_file=str(tax))
     assert main(["decks", "remove", "English", "--config", str(cfg)]) == 0
-    assert load_config(cfg).deck_allowlist == ["Mathematics"]
+    assert load_taxonomy(tax).approved_decks == ["Mathematics"]
 
 
 def test_decks_remove_unknown_errors(tmp_path, capsys):
-    cfg = write_config(tmp_path, deck_allowlist=["Mathematics"])
+    tax = write_taxonomy(tmp_path, approved=("Mathematics",))
+    cfg = write_config(tmp_path, taxonomy_file=str(tax))
     assert main(["decks", "remove", "Nope", "--config", str(cfg)]) == 2
-    assert "not on the allowlist" in capsys.readouterr().err
+    assert "not an approved deck" in capsys.readouterr().err
 
 
-def test_decks_suggest_lists_unallowlisted_decks(tmp_path, capsys):
+def test_decks_suggest_lists_unapproved_decks(tmp_path, capsys):
     source = write_source(tmp_path, ["Mathematics", "Statistics", "Statistics"])
-    cfg = write_config(tmp_path, source_file=str(source), deck_allowlist=["Mathematics"])
+    cfg = write_config(tmp_path, source_file=str(source))
 
     assert main(["decks", "suggest", "--config", str(cfg)]) == 0
 
     out = capsys.readouterr().out
     assert "Statistics" in out
-    assert "Mathematics" not in out, "already allowlisted, so not a suggestion"
+    assert "Mathematics" not in out, "already approved, so not a suggestion"
 
 
 def test_decks_suggest_hints_at_a_likely_typo(tmp_path, capsys):
     source = write_source(tmp_path, ["Mathmatics"])
-    cfg = write_config(tmp_path, source_file=str(source), deck_allowlist=["Mathematics"])
+    cfg = write_config(tmp_path, source_file=str(source))
 
     assert main(["decks", "suggest", "--config", str(cfg)]) == 0
     assert "Mathematics" in capsys.readouterr().out
@@ -195,7 +227,7 @@ def test_decks_suggest_hints_at_a_likely_typo(tmp_path, capsys):
 
 def test_decks_suggest_reports_when_there_is_nothing_to_add(tmp_path, capsys):
     source = write_source(tmp_path, ["Mathematics"])
-    cfg = write_config(tmp_path, source_file=str(source), deck_allowlist=["Mathematics"])
+    cfg = write_config(tmp_path, source_file=str(source))
 
     assert main(["decks", "suggest", "--config", str(cfg)]) == 0
     assert "no " in capsys.readouterr().out.lower()
@@ -210,11 +242,11 @@ def test_decks_suggest_still_needs_a_source_file(tmp_path, capsys):
 
 
 def test_adding_a_deck_unblocks_a_previously_skipped_card(tmp_path):
-    """The plan's Milestone 2 done-when, end to end."""
+    """The plan's Milestone 2 done-when, end to end — now via the taxonomy."""
     source = write_source(tmp_path, ["Statistics"])
-    cfg = write_config(tmp_path, source_file=str(source), deck_allowlist=["Mathematics"])
+    cfg = write_config(tmp_path, source_file=str(source))
 
-    assert main(["check", "--config", str(cfg)]) == 1, "deck not allowlisted yet"
+    assert main(["check", "--config", str(cfg)]) == 1, "deck not approved yet"
     assert main(["decks", "add", "Statistics", "--config", str(cfg)]) == 0
     assert main(["check", "--config", str(cfg)]) == 0, "now it validates"
 

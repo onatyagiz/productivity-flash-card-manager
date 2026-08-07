@@ -6,6 +6,7 @@ import pytest
 
 from flashcards.anki import AnkiClient, AnkiConnectError
 from flashcards.config import Config
+from flashcards.taxonomy import ProposedDeck, Taxonomy
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -45,6 +46,38 @@ def valid_md(tmp_path: Path) -> Path:
 @pytest.fixture
 def config() -> Config:
     return Config()
+
+
+@pytest.fixture
+def taxonomy() -> Taxonomy:
+    """In-memory taxonomy covering the decks/categories used in fixtures."""
+    return Taxonomy(
+        categories=["Git", "Cognition", "Data Engineering"],
+        approved_decks=["Software Engineering", "Psychology"],
+        proposed_decks={"Philosophy": ProposedDeck(added="2026-08-07", by="cursor")},
+    )
+
+
+def taxonomy_toml(
+    categories: tuple[str, ...] = ("Cat",),
+    approved: tuple[str, ...] = ("Mathematics",),
+    proposed: dict[str, tuple[str, str]] | None = None,
+) -> str:
+    """Render a minimal taxonomy file for tests. proposed maps name -> (added, by)."""
+    import json
+
+    lines = [
+        "[categories]",
+        f"names = {json.dumps(list(categories))}",
+        "",
+        "[decks]",
+        f"approved = {json.dumps(list(approved))}",
+        "",
+        "[decks.proposed]",
+    ]
+    for name, (added, by) in (proposed or {}).items():
+        lines.append(f'"{name}" = {{ added = "{added}", by = "{by}" }}')
+    return "\n".join(lines) + "\n"
 
 
 class FakeAnkiClient(AnkiClient):

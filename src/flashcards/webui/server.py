@@ -26,6 +26,7 @@ from flashcards.config import (
     resolve_source,
     save_config,
 )
+from flashcards.reformat import ReformatResult, run_reformat
 from flashcards.settings import (
     DEFAULT_LOG_LIMIT,
     PickCancelled,
@@ -38,19 +39,20 @@ from flashcards.settings import (
     start_anki,
     suggest_unknown_decks,
 )
-from flashcards.reformat import ReformatResult, run_reformat
 from flashcards.sync import run_sync
+from flashcards.taxonomy import load_taxonomy
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 # Module-level so tests can monkeypatch without touching the handler class.
 def run_check(path: Path, config: Config) -> int:
-    return cmd_check(path, config)
+    return cmd_check(path, config, load_taxonomy(config.taxonomy_file))
 
 
 def run_sync_job(path: Path, config: Config, *, dry_run: bool = False) -> int:
+    taxonomy = load_taxonomy(config.taxonomy_file)
     client = AnkiClient(config.anki_connect_url)
-    result = run_sync(path, config, client, dry_run=dry_run)
+    result = run_sync(path, config, client, taxonomy, dry_run=dry_run)
     return 1 if (result.failed or result.skipped_invalid) else 0
 
 
@@ -84,8 +86,10 @@ def config_to_dict(config: Config) -> dict[str, Any]:
     return {
         "source_file": config.source_file,
         "anki_connect_url": config.anki_connect_url,
+        "taxonomy_file": config.taxonomy_file,
         "deck_allowlist": list(config.deck_allowlist),
         "unknown_deck": config.unknown_deck,
+        "unknown_category": config.unknown_category,
         "logging": {
             "level": config.log_level,
             "file": config.log_file,
@@ -93,16 +97,21 @@ def config_to_dict(config: Config) -> dict[str, Any]:
     }
 
 
-def config_from_body(body: dict[str, Any]) -> Config:
-    defaults = Config()
+def config_from_body(body: dict[str, Any], current: Config | None = None) -> Config:
+    """Build a Config from a request body. Keys absent from the body fall back
+    to the `current` on-disk config, so a partial form cannot silently reset
+    fields like taxonomy_file to their built-in defaults."""
+    defaults = current if current is not None else Config()
     logging_section = body.get("logging") or {}
     return Config(
         source_file=str(body.get("source_file", "")),
         anki_connect_url=str(
             body.get("anki_connect_url", defaults.anki_connect_url)
         ),
+        taxonomy_file=str(body.get("taxonomy_file", defaults.taxonomy_file)),
         deck_allowlist=list(body.get("deck_allowlist") or []),
         unknown_deck=str(body.get("unknown_deck", "error")),
+        unknown_category=str(body.get("unknown_category", defaults.unknown_category)),
         log_level=str(logging_section.get("level", "INFO")),
         log_file=str(logging_section.get("file", defaults.log_file)),
     )
@@ -235,7 +244,7 @@ def create_server(
                 if method == "PUT" and path == "/api/config":
                     assert body is not None
                     try:
-                        config = config_from_body(body)
+                        config = config_from_body(body, ctx.load())
                         save_config(config, ctx.config_path)
                     except ConfigError as e:
                         self._json_error(400, str(e))
@@ -271,14 +280,22 @@ def create_server(
                     return
 
                 if method == "GET" and path == "/api/decks":
-                    self._send(200, {"decks": list_decks(ctx.load())})
+                    config = ctx.load()
+                    self._send(200, {
+                        "decks": list_decks(load_taxonomy(config.taxonomy_file)),
+                    })
                     return
 
                 if method == "POST" and path == "/api/decks":
                     assert body is not None
                     name = str(body.get("name", ""))
+                    config = ctx.load()
                     try:
-                        updated = add_deck(name, ctx.load(), ctx.config_path)
+                        updated = add_deck(
+                            name,
+                            load_taxonomy(config.taxonomy_file),
+                            config.taxonomy_file,
+                        )
                     except SettingsError as e:
                         msg = str(e)
                         code = 409 if "already" in msg.lower() else 400
@@ -292,11 +309,16 @@ def create_server(
                     if not name or name == "suggest":
                         self._json_error(404, "Not found")
                         return
+                    config = ctx.load()
                     try:
-                        updated = remove_deck(name, ctx.load(), ctx.config_path)
+                        updated = remove_deck(
+                            name,
+                            load_taxonomy(config.taxonomy_file),
+                            config.taxonomy_file,
+                        )
                     except SettingsError as e:
                         msg = str(e)
-                        code = 404 if "not on the allowlist" in msg.lower() else 400
+                        code = 404 if "not an approved deck" in msg.lower() else 400
                         self._json_error(code, msg)
                         return
                     self._send(200, {"decks": list_decks(updated)})
@@ -306,7 +328,8 @@ def create_server(
                     config = ctx.load()
                     try:
                         source = resolve_source(None, config)
-                        suggestions = suggest_unknown_decks(source, config)
+                        suggestions = suggest_unknown_decks(
+                            source, load_taxonomy(config.taxonomy_file))
                     except (ConfigError, SettingsError) as e:
                         self._json_error(400, str(e))
                         return
