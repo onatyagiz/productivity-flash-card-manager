@@ -174,6 +174,30 @@ migration (notes relocated to their new deck paths via AnkiConnect
 FSRS presets), and one deck path per card — cross-cutting labels, if ever
 needed, would reintroduce tags for that axis.
 
+**Planned evolution — card priority.** Importance is assigned at creation:
+the card format gains a `Priority:` field (`core` | `useful` |
+`nice-to-know`) and the agent contract instructs writers to set it. Review
+*frequency* is deliberately NOT the lever (FSRS already times reviews
+optimally); priority instead drives two mechanisms:
+
+- **Retention tiers**: FSRS `desiredRetention` per deck preset (verified
+  live: 0.9 today, writable via `saveDeckConfig`) — e.g. 0.95 for core
+  material, 0.85 for nice-to-know.
+- **Introduction order**: for a new card (`queue == 0`), Anki's `due` field
+  is an integer queue position, and new cards are introduced in ascending
+  position within the daily `perDay` budget. At sync time, after `addNote`,
+  the card's position is set into a band by priority (core 0–9,999; useful
+  10,000–19,999; nice-to-know 20,000+; insertion order within a band) via
+  AnkiConnect `setSpecificValueOfCard` on `due` — guarded to only ever
+  touch cards whose `queue == 0`, since writing `due` on a review card
+  would corrupt its schedule. Re-scoring later (e.g. by the cowork job)
+  is the same call. Under the subdeck evolution, the preset's
+  `newGatherPriority` must be set to "lowest position" so bands order
+  introduction globally across the tree rather than per subdeck.
+
+Deliberately deferred for now: priority-based suspension of low-value
+cards, and prerequisite (`depends-on`) gating between cards.
+
 ## 8. Error handling
 
 - Git conflict on pull → abort sync, tell the user to resolve in
