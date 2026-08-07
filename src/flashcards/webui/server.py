@@ -39,20 +39,33 @@ from flashcards.settings import (
     start_anki,
     suggest_unknown_decks,
 )
+from flashcards.personal_repo import (
+    PersonalRepoError,
+    commit_and_push_if_repo,
+    pull_if_repo,
+)
 from flashcards.sync import run_sync
 from flashcards.taxonomy import load_taxonomy
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 # Module-level so tests can monkeypatch without touching the handler class.
+def _personal_dir(config: Config) -> Path:
+    return Path(config.taxonomy_file).expanduser().parent
+
+
 def run_check(path: Path, config: Config) -> int:
     return cmd_check(path, config, load_taxonomy(config.taxonomy_file))
 
 
 def run_sync_job(path: Path, config: Config, *, dry_run: bool = False) -> int:
+    pull_if_repo(_personal_dir(config))
     taxonomy = load_taxonomy(config.taxonomy_file)
     client = AnkiClient(config.anki_connect_url)
     result = run_sync(path, config, client, taxonomy, dry_run=dry_run)
+    if not dry_run:
+        commit_and_push_if_repo(
+            _personal_dir(config), f"flashcards sync: {result.summary()}")
     return 1 if (result.failed or result.skipped_invalid) else 0
 
 
@@ -296,10 +309,16 @@ def create_server(
                             load_taxonomy(config.taxonomy_file),
                             config.taxonomy_file,
                         )
+                        commit_and_push_if_repo(
+                            _personal_dir(config),
+                            f"taxonomy: approve deck {name.strip()!r}")
                     except SettingsError as e:
                         msg = str(e)
                         code = 409 if "already" in msg.lower() else 400
                         self._json_error(code, msg)
+                        return
+                    except PersonalRepoError as e:
+                        self._json_error(409, str(e))
                         return
                     self._send(200, {"decks": list_decks(updated)})
                     return
@@ -316,10 +335,16 @@ def create_server(
                             load_taxonomy(config.taxonomy_file),
                             config.taxonomy_file,
                         )
+                        commit_and_push_if_repo(
+                            _personal_dir(config),
+                            f"taxonomy: remove deck {name.strip()!r}")
                     except SettingsError as e:
                         msg = str(e)
                         code = 404 if "not an approved deck" in msg.lower() else 400
                         self._json_error(code, msg)
+                        return
+                    except PersonalRepoError as e:
+                        self._json_error(409, str(e))
                         return
                     self._send(200, {"decks": list_decks(updated)})
                     return

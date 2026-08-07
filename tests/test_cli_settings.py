@@ -241,6 +241,39 @@ def test_decks_suggest_still_needs_a_source_file(tmp_path, capsys):
     assert "not found" in capsys.readouterr().err.lower()
 
 
+def _git_backed_dir(tmp_path, name="personal"):
+    import subprocess
+
+    repo = tmp_path / name
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    subprocess.run(["git", "-C", str(repo), "config", "user.email", "t@t"], check=True)
+    subprocess.run(["git", "-C", str(repo), "config", "user.name", "T"], check=True)
+    return repo
+
+
+def _git_out(repo, *args):
+    import subprocess
+
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], capture_output=True, text=True, check=True,
+    ).stdout
+
+
+def test_decks_add_commits_when_taxonomy_is_git_backed(tmp_path):
+    repo = _git_backed_dir(tmp_path)
+    tax = repo / "taxonomy.toml"
+    tax.write_text(taxonomy_toml(approved=("Mathematics",)), encoding="utf-8")
+    _git_out(repo, "add", "-A")
+    _git_out(repo, "commit", "-q", "-m", "initial")
+    cfg = write_config(tmp_path, taxonomy_file=str(tax))
+
+    assert main(["decks", "add", "Statistics", "--config", str(cfg)]) == 0
+
+    assert _git_out(repo, "status", "--porcelain") == ""
+    assert "approve deck" in _git_out(repo, "log", "--oneline", "-1")
+
+
 def test_adding_a_deck_unblocks_a_previously_skipped_card(tmp_path):
     """The plan's Milestone 2 done-when, end to end — now via the taxonomy."""
     source = write_source(tmp_path, ["Statistics"])

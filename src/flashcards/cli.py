@@ -34,6 +34,7 @@ from .settings import (
     remove_deck,
     suggest_unknown_decks,
 )
+from .personal_repo import PersonalRepoError, commit_and_push_if_repo, pull_if_repo
 from .sync import run_sync
 from .taxonomy import TaxonomyError, load_taxonomy
 from .validator import log_held_cards, partition_pending, validate_cards
@@ -187,8 +188,10 @@ def cmd_config(args, config: Config) -> int:
 
 
 def cmd_decks(args, config: Config) -> int:
-    taxonomy = load_taxonomy(config.taxonomy_file)
     taxonomy_path = Path(config.taxonomy_file).expanduser()
+    if args.decks_command in ("add", "remove"):
+        pull_if_repo(taxonomy_path.parent)
+    taxonomy = load_taxonomy(config.taxonomy_file)
 
     if args.decks_command == "list":
         decks = list_decks(taxonomy)
@@ -202,6 +205,8 @@ def cmd_decks(args, config: Config) -> int:
     if args.decks_command == "add":
         promoted = args.name.strip() in taxonomy.proposed_decks
         updated = add_deck(args.name, taxonomy, taxonomy_path)
+        commit_and_push_if_repo(
+            taxonomy_path.parent, f"taxonomy: approve deck {args.name.strip()!r}")
         verb = "Promoted" if promoted else "Added"
         print(f"{verb} {args.name.strip()!r}. "
               f"Approved decks now: {', '.join(updated.approved_decks)}")
@@ -209,6 +214,8 @@ def cmd_decks(args, config: Config) -> int:
 
     if args.decks_command == "remove":
         updated = remove_deck(args.name, taxonomy, taxonomy_path)
+        commit_and_push_if_repo(
+            taxonomy_path.parent, f"taxonomy: remove deck {args.name.strip()!r}")
         print(f"Removed {args.name.strip()!r}. "
               f"Approved decks now: {', '.join(updated.approved_decks) or '(empty)'}")
         return 0
@@ -292,9 +299,14 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_check(path, config, load_taxonomy(config.taxonomy_file))
 
         if args.command == "sync":
+            personal_dir = Path(config.taxonomy_file).expanduser().parent
+            pull_if_repo(personal_dir)
             taxonomy = load_taxonomy(config.taxonomy_file)
             client = AnkiClient(config.anki_connect_url)
             result = run_sync(path, config, client, taxonomy, dry_run=args.dry_run)
+            if not args.dry_run:
+                commit_and_push_if_repo(
+                    personal_dir, f"flashcards sync: {result.summary()}")
             return 1 if (result.failed or result.skipped_invalid) else 0
 
         if args.command == "export-csv":
@@ -313,7 +325,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(result.diff, end="")
             return 0
 
-    except (ConfigError, SettingsError, CardFormatError, TaxonomyError) as e:
+    except (ConfigError, SettingsError, CardFormatError, TaxonomyError,
+            PersonalRepoError) as e:
         # Something the user can fix: a bad path, key, value, or deck name.
         logger.error("%s", e)
         return 2

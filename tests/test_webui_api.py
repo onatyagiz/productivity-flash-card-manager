@@ -257,6 +257,70 @@ def test_get_decks_suggest_returns_unknown_pending(api, tmp_path):
     assert body["suggestions"][0]["count"] == 2
 
 
+# ------------------------------------------------------------ git integration
+
+def test_sync_job_pulls_before_and_commits_after(tmp_path, monkeypatch):
+    """run_sync_job on a git-backed personal dir: remote edits arrive before
+    parsing, and the Imported-date writeback is committed afterwards."""
+    import subprocess
+
+    from conftest import FakeAnkiClient, taxonomy_toml
+    from flashcards.webui import server as webui_server
+
+    def run(cwd, *args):
+        return subprocess.run(
+            ["git", "-C", str(cwd), *args],
+            capture_output=True, text=True, check=True,
+        ).stdout
+
+    remote = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "--bare", "-q", str(remote)], check=True)
+    seed = tmp_path / "seed"
+    subprocess.run(["git", "clone", "-q", str(remote), str(seed)], check=True)
+    run(seed, "config", "user.email", "t@t")
+    run(seed, "config", "user.name", "T")
+    (seed / "taxonomy.toml").write_text(taxonomy_toml(), encoding="utf-8")
+    (seed / "cards.md").write_text(CARD.format(q="q0", deck="Mathematics"), encoding="utf-8")
+    run(seed, "add", "-A")
+    run(seed, "commit", "-q", "-m", "seed")
+    run(seed, "push", "-q", "origin", "HEAD")
+
+    personal = tmp_path / "personal"
+    subprocess.run(["git", "clone", "-q", str(remote), str(personal)], check=True)
+    run(personal, "config", "user.email", "t@t")
+    run(personal, "config", "user.name", "T")
+
+    # A cloud job appends a second card remotely after our clone.
+    (seed / "cards.md").write_text(
+        CARD.format(q="q0", deck="Mathematics")
+        + "\n" + CARD.format(q="from the cloud", deck="Mathematics"),
+        encoding="utf-8",
+    )
+    run(seed, "add", "-A")
+    run(seed, "commit", "-q", "-m", "cloud card")
+    run(seed, "push", "-q", "origin", "HEAD")
+
+    from flashcards.config import Config as Cfg
+    config = Cfg(
+        source_file=str(personal / "cards.md"),
+        taxonomy_file=str(personal / "taxonomy.toml"),
+        log_file=str(tmp_path / "test.log"),
+    )
+    monkeypatch.setattr(webui_server, "AnkiClient", lambda url: FakeAnkiClient())
+
+    exit_code = webui_server.run_sync_job(personal / "cards.md", config)
+
+    assert exit_code == 0
+    # The remotely-added card was pulled in and synced...
+    text = (personal / "cards.md").read_text(encoding="utf-8")
+    assert "from the cloud" in text
+    # ...and the Imported-date writeback was committed and pushed.
+    assert run(personal, "status", "--porcelain") == ""
+    verify = tmp_path / "verify"
+    subprocess.run(["git", "clone", "-q", str(remote), str(verify)], check=True)
+    assert "flashcards sync" in run(verify, "log", "--oneline", "-1")
+
+
 # ----------------------------------------------------------------------- logs
 
 def test_get_logs_skip_filter_returns_only_skip_lines(api):
