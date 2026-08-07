@@ -157,6 +157,26 @@ needs to accept additional input files. The job is also the natural weekly
 reconciler: review `[decks.proposed]`, flag category-list bloat or
 near-duplicate categories, and nag about held cards. Separate spec later.
 
+**Planned evolution — hierarchical taxonomy.** Categories relate to decks
+many-to-one (every current category has exactly one home deck), so a later
+revision nests categories under their deck in `taxonomy.toml`:
+
+```toml
+[decks."Software Engineering"]
+categories = ["Git", "Python", "Testing/CI", ...]
+```
+
+The card's `Deck:` field then becomes *derived* — agents assign only
+Category and the software infers Deck at sync time, making Category/Deck
+disagreement structurally impossible. Gating carries over naturally: adding
+a category under an existing deck stays open; creating a new deck node stays
+gated. As a presentation layer, the sync may additionally write Anki
+hierarchical tags (`Deck::Category`) so the tree is visible in Anki's
+browser; Anki *subdecks* are deliberately avoided (they fragment study
+sessions and multiply gated objects). Constraint accepted: each category
+belongs to exactly one deck. Migration from the flat format is mechanical —
+only `taxonomy.py` changes shape.
+
 ## 8. Error handling
 
 - Git conflict on pull → abort sync, tell the user to resolve in
