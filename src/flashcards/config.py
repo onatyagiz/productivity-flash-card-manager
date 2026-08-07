@@ -20,6 +20,8 @@ DEFAULT_DECK_ALLOWLIST = [
 ]
 
 VALID_UNKNOWN_DECK = ("error", "warn")
+VALID_UNKNOWN_CATEGORY = ("error", "warn")
+DEFAULT_TAXONOMY_FILE = "~/.claude/personal/taxonomy.toml"
 VALID_LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
 
 
@@ -31,8 +33,10 @@ class ConfigError(Exception):
 class Config:
     source_file: str = ""
     anki_connect_url: str = "http://127.0.0.1:8765"
+    taxonomy_file: str = DEFAULT_TAXONOMY_FILE
     deck_allowlist: list[str] = field(default_factory=lambda: list(DEFAULT_DECK_ALLOWLIST))
     unknown_deck: str = "error"  # "error" | "warn"
+    unknown_category: str = "error"  # "error" | "warn"
     log_level: str = "INFO"
     # Default so SKIP lines always persist somewhere; set logging.file = "" to disable.
     log_file: str = "~/.local/state/flashcards/flashcards.log"
@@ -59,8 +63,10 @@ def load_config(config_path: str | Path | None = None) -> Config:
     cfg = Config()
     cfg.source_file = data.get("source_file", cfg.source_file)
     cfg.anki_connect_url = data.get("anki_connect_url", cfg.anki_connect_url)
+    cfg.taxonomy_file = data.get("taxonomy_file", cfg.taxonomy_file)
     cfg.deck_allowlist = data.get("deck_allowlist", cfg.deck_allowlist)
     cfg.unknown_deck = data.get("unknown_deck", cfg.unknown_deck)
+    cfg.unknown_category = data.get("unknown_category", cfg.unknown_category)
     logging_section = data.get("logging", {})
     cfg.log_level = logging_section.get("level", cfg.log_level)
     if "file" in logging_section:
@@ -68,6 +74,10 @@ def load_config(config_path: str | Path | None = None) -> Config:
     if cfg.unknown_deck not in ("error", "warn"):
         raise ConfigError(
             f"unknown_deck must be 'error' or 'warn', got {cfg.unknown_deck!r}"
+        )
+    if cfg.unknown_category not in ("error", "warn"):
+        raise ConfigError(
+            f"unknown_category must be 'error' or 'warn', got {cfg.unknown_category!r}"
         )
     return cfg
 
@@ -97,11 +107,17 @@ def render_config(config: Config) -> str:
         "\n"
         f"anki_connect_url = {_toml_string(config.anki_connect_url)}\n"
         "\n"
+        "# Shared taxonomy (categories + decks) read by all agents.\n"
+        f"taxonomy_file = {_toml_string(config.taxonomy_file)}\n"
+        "\n"
         f"deck_allowlist = {_toml_string_array(config.deck_allowlist)}\n"
         "\n"
         '# "error" skips a card whose Deck is missing from the list above;\n'
         '# "warn" imports it anyway and logs a warning.\n'
         f"unknown_deck = {_toml_string(config.unknown_deck)}\n"
+        "\n"
+        '# Same policy for a Category missing from the taxonomy file.\n'
+        f"unknown_category = {_toml_string(config.unknown_category)}\n"
         "\n"
         "[logging]\n"
         f"level = {_toml_string(config.log_level)}\n"
@@ -119,6 +135,10 @@ def save_config(config: Config, config_path: str | Path | None = None) -> Path:
     if config.unknown_deck not in VALID_UNKNOWN_DECK:
         raise ConfigError(
             f"unknown_deck must be 'error' or 'warn', got {config.unknown_deck!r}"
+        )
+    if config.unknown_category not in VALID_UNKNOWN_CATEGORY:
+        raise ConfigError(
+            f"unknown_category must be 'error' or 'warn', got {config.unknown_category!r}"
         )
     if config.log_level not in VALID_LOG_LEVELS:
         raise ConfigError(

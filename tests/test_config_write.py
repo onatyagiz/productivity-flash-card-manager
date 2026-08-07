@@ -19,8 +19,10 @@ def test_save_then_load_round_trips_every_field(tmp_path):
     cfg = Config(
         source_file="~/notes/cards.md",
         anki_connect_url="http://127.0.0.1:9999",
+        taxonomy_file="~/elsewhere/taxonomy.toml",
         deck_allowlist=["Mathematics", "English"],
         unknown_deck="warn",
+        unknown_category="warn",
         log_level="DEBUG",
         log_file="~/.local/state/flashcards/flashcards.log",
     )
@@ -47,8 +49,10 @@ def test_saved_keys_follow_the_example_file_order(tmp_path):
     positions = [
         text.index("source_file"),
         text.index("anki_connect_url"),
+        text.index("taxonomy_file"),
         text.index("deck_allowlist"),
         text.index("unknown_deck"),
+        text.index("unknown_category"),
         text.index("[logging]"),
         text.index("level"),
     ]
@@ -84,6 +88,13 @@ def test_save_rejects_invalid_unknown_deck_without_writing(tmp_path):
     with pytest.raises(ConfigError, match="unknown_deck"):
         save_config(Config(unknown_deck="explode"), target)
     assert not target.exists(), "a rejected config must not be partially written"
+
+
+def test_save_rejects_invalid_unknown_category_without_writing(tmp_path):
+    target = tmp_path / "config.toml"
+    with pytest.raises(ConfigError, match="unknown_category"):
+        save_config(Config(unknown_category="explode"), target)
+    assert not target.exists()
 
 
 def test_save_rejects_invalid_log_level_without_writing(tmp_path):

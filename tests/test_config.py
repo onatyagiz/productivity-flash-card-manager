@@ -95,3 +95,30 @@ def test_invalid_unknown_deck_value(tmp_path):
     config_file.write_text('unknown_deck = "explode"\n', encoding="utf-8")
     with pytest.raises(ConfigError, match="unknown_deck"):
         load_config(config_file)
+
+
+# ------------------------------------------------------------------ taxonomy
+
+def test_taxonomy_defaults():
+    cfg = Config()
+    assert cfg.taxonomy_file == "~/.claude/personal/taxonomy.toml"
+    assert cfg.unknown_category == "error"
+
+
+def test_taxonomy_keys_loaded(tmp_path):
+    config_file = tmp_path / "tax.toml"
+    config_file.write_text(
+        'taxonomy_file = "/tmp/taxonomy.toml"\n'
+        'unknown_category = "warn"\n',
+        encoding="utf-8",
+    )
+    cfg = load_config(config_file)
+    assert cfg.taxonomy_file == "/tmp/taxonomy.toml"
+    assert cfg.unknown_category == "warn"
+
+
+def test_invalid_unknown_category_value(tmp_path):
+    config_file = tmp_path / "bad.toml"
+    config_file.write_text('unknown_category = "explode"\n', encoding="utf-8")
+    with pytest.raises(ConfigError, match="unknown_category"):
+        load_config(config_file)
