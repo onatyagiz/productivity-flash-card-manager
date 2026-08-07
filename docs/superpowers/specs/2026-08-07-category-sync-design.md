@@ -1,4 +1,4 @@
-# Shared Category Vocabulary — Design
+# Shared Taxonomy (Categories & Decks) — Design
 
 **Date:** 2026-08-07
 **Status:** Approved by user (brainstorming session)
@@ -23,7 +23,7 @@ vocabulary is a shared multi-writer resource with no owner.
 
 ## Decision summary
 
-- **One source of truth**: `~/.claude/personal/categories.toml`, holding both
+- **One source of truth**: `~/.claude/personal/taxonomy.toml`, holding both
   categories and decks.
 - **Categories are open**: agents may add new categories to the list
   directly, without approval. Decks are gated: two-tier
@@ -38,7 +38,7 @@ vocabulary is a shared multi-writer resource with no owner.
   cowork job contribute. The flashcard tool pulls before each sync and
   auto-commits/pushes after.
 
-## 1. The canonical file — `~/.claude/personal/categories.toml`
+## 1. The canonical file — `~/.claude/personal/taxonomy.toml`
 
 ```toml
 [categories]
@@ -72,7 +72,7 @@ name) fields; on promotion the name moves into `approved`.
 CLAUDE.md (both the flashcard and the tasks rules), Cursor rules, and
 GEMINI.md each carry the same short paragraph:
 
-> Categories and decks live in `~/.claude/personal/categories.toml`. Read it
+> Categories and decks live in `~/.claude/personal/taxonomy.toml`. Read it
 > before assigning. Pick Category from `[categories]`; if nothing fits, add
 > the new category to that list and use it. Pick Deck from
 > `[decks].approved`; if no deck fits, add an entry to `[decks.proposed]`
@@ -84,14 +84,14 @@ this pointer, so CLAUDE.md can no longer drift from the file.
 
 ## 3. Software changes
 
-- **New module `src/flashcards/vocabulary.py`**: loads `categories.toml` via
-  stdlib `tomllib`; exposes approved and proposed sets for categories and
-  decks. Malformed proposed entries produce a warning and are ignored; a
+- **New module `src/flashcards/taxonomy.py`**: loads `taxonomy.toml` via
+  stdlib `tomllib`; exposes the category list plus approved and proposed
+  deck sets. Malformed proposed entries produce a warning and are ignored; a
   missing file is an error with a setup hint.
-- **`config.toml`**: gains `vocabulary_file =
-  "~/.claude/personal/categories.toml"`; `deck_allowlist` and `unknown_deck`
+- **`config.toml`**: gains `taxonomy_file =
+  "~/.claude/personal/taxonomy.toml"`; `deck_allowlist` and `unknown_deck`
   are removed; `unknown_deck` is re-added alongside a new `unknown_category`
-  key (each `"error"` or `"warn"`), now validated against the vocabulary
+  key (each `"error"` or `"warn"`), now validated against the taxonomy
   file instead of an inline allowlist.
 - **`validator.py`**:
   - Category (two-way): **listed** in `[categories]` → syncs; **unknown** →
@@ -142,7 +142,7 @@ near-duplicate categories, and nag about held cards. Separate spec later.
 
 - Git conflict on pull → abort sync, tell the user to resolve in
   `~/.claude/personal`.
-- Missing `categories.toml` → error with a hint to create it (or run setup).
+- Missing `taxonomy.toml` → error with a hint to create it (or run setup).
 - Malformed `[decks.proposed]` entry → warn, ignore the entry, continue.
 - Held cards → never an error, but always visible in the sync report.
 
@@ -150,7 +150,7 @@ near-duplicate categories, and nag about held cards. Separate spec later.
 
 Tests are written first (project rule):
 
-- `vocabulary.py`: valid file, malformed proposed entries, missing file.
+- `taxonomy.py`: valid file, malformed proposed entries, missing file.
 - Validator: listed/unknown outcomes for category; approved / proposed(held)
   / unknown outcomes for deck, including the sync-report held-card listing.
 - Sync git behavior: pull before, commit+push after, abort on conflict
