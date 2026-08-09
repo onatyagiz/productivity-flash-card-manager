@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from flashcards.parser import parse_file, parse_lines
-from flashcards.writeback import set_imported, write_file_atomic
+from flashcards.writeback import set_deck, set_imported, write_file_atomic
 
 
 def test_sets_date_on_empty_imported(valid_md):
@@ -57,6 +57,51 @@ def test_inserts_line_when_missing():
     assert "* **Imported:** 2026-07-31" in q1_part
     # Second card untouched.
     assert joined.count("**Imported:**") == 1
+
+
+def test_set_deck_replaces_value_in_block(valid_md):
+    cards, _, lines = parse_file(valid_md)
+    new_lines = set_deck(lines, cards[0], "AI/ML")
+    block = "".join(new_lines[cards[0].block_start:cards[0].block_end])
+    assert "* **Deck:** AI/ML" in block
+    assert "Software Engineering" not in block
+
+
+def test_set_deck_leaves_other_cards_identical_deck_lines(valid_md):
+    # Cards 0 and 1 both use "Software Engineering"; only card 0 changes.
+    cards, _, lines = parse_file(valid_md)
+    new_lines = set_deck(lines, cards[0], "AI/ML")
+    other = "".join(new_lines[cards[1].block_start:cards[1].block_end])
+    assert "* **Deck:** Software Engineering" in other
+    assert new_lines[cards[0].block_end:] == lines[cards[0].block_end:]
+
+
+def test_set_deck_preserves_line_ending(valid_md):
+    cards, _, lines = parse_file(valid_md)
+    new_lines = set_deck(lines, cards[0], "AI/ML")
+    changed = [i for i, (a, b) in enumerate(zip(lines, new_lines)) if a != b]
+    assert len(changed) == 1
+    assert new_lines[changed[0]].endswith("\n")
+
+
+def test_set_deck_is_idempotent(valid_md):
+    cards, _, lines = parse_file(valid_md)
+    once = set_deck(lines, cards[0], "AI/ML")
+    cards2, _ = parse_lines(once)
+    twice = set_deck(once, cards2[0], "AI/ML")
+    assert once == twice
+
+
+def test_set_deck_inserts_line_when_missing():
+    lines = [
+        "**Q:** q1\n",
+        "**A:** a1\n",
+        "* **Category:** C\n",
+        "* **Added:** 2026-01-01\n",
+    ]
+    cards, _ = parse_lines(lines)
+    new_lines = set_deck(lines, cards[0], "AI/ML")
+    assert "* **Deck:** AI/ML\n" in new_lines
 
 
 def test_atomic_write_roundtrip(tmp_path):

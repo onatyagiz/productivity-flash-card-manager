@@ -96,7 +96,26 @@ flashcards mark-imported --from-csv pending.csv
 # Add the metadata lines old cards are missing (also in the UI, under "More…")
 flashcards reformat --dry-run
 flashcards reformat
+
+# Move cards between Anki decks (also in the UI, on the Decks tab)
+flashcards migrate "Old Deck" "Software Engineering"            # dry-run listing
+flashcards migrate "Old Deck" "Software Engineering" --apply    # execute
+flashcards migrate "Software Engineering" "AI/ML" --category "Machine Learning"
 ```
+
+### Deck-to-deck migration
+
+`flashcards migrate FROM TO` moves every Anki card in deck FROM to deck TO
+and rewrites the matching Markdown `Deck:` lines (pending cards included, so
+they import into the new deck later). It is a dry run unless `--apply` is
+passed. The move uses AnkiConnect's `changeDeck`, which preserves all
+scheduling state — intervals, ease, due dates, review history, suspension,
+and FSRS memory state travel with the card. The target deck must be an
+approved deck in the taxonomy; `--category` narrows the selection to one
+category (matched as an Anki tag). Discrepancies between the Markdown file
+and Anki are reported as warnings, never blocking. The same operation is
+available on the web UI's Decks tab ("Move cards between decks": pick the
+two decks, Preview, then the count-labelled Move button applies it).
 
 ### CSV import settings in Anki
 

@@ -42,6 +42,14 @@ from flashcards.settings import (
     start_anki,
     suggest_unknown_decks,
 )
+from flashcards.deck_migration import (
+    MigrationError,
+    MigrationPlan,
+    build_query,
+    plan_migration,
+    run_migration,
+)
+from flashcards.parser import parse_file
 from flashcards.personal_repo import (
     PersonalRepoError,
     commit_and_push_if_repo,
@@ -84,6 +92,33 @@ def _decks_payload(config: Config, taxonomy) -> dict[str, Any]:
             for name, entry in taxonomy.proposed_decks.items()
         ],
     }
+
+
+def _plan_payload(plan: MigrationPlan) -> dict[str, Any]:
+    return {
+        "from": plan.from_deck,
+        "to": plan.to_deck,
+        "moves": len(plan.moves),
+        "queue_counts": plan.queue_counts,
+        "rewrites": len(plan.md_rewrites),
+        "pending": plan.pending_rewrites,
+        "md_only": len(plan.md_only),
+        "anki_only": len(plan.anki_only),
+        "excluded_filtered": len(plan.excluded_filtered),
+    }
+
+
+def _build_migration_plan(config: Config, from_deck: str, to_deck: str,
+                          category: str | None = None):
+    """(plan, client, source path, source lines) for the migrate endpoints."""
+    taxonomy = load_taxonomy(config.taxonomy_file)
+    source = resolve_source(None, config)
+    cards, _, lines = parse_file(source)
+    client = AnkiClient(config.anki_connect_url)
+    infos = client.cards_info(client.find_cards(build_query(from_deck, category)))
+    plan = plan_migration(cards, infos, from_deck, to_deck, taxonomy,
+                          category=category)
+    return plan, client, source, lines
 
 
 def run_check(path: Path, config: Config) -> int:
@@ -472,6 +507,68 @@ def create_server(
                             }
                             for s in suggestions
                         ],
+                    })
+                    return
+
+                if method == "GET" and path == "/api/migrate/decks":
+                    config = ctx.load()
+                    taxonomy = load_taxonomy(config.taxonomy_file)
+                    try:
+                        from_decks = AnkiClient(config.anki_connect_url).deck_names()
+                    except AnkiConnectError as e:
+                        self._json_error(502, f"{e} Use Start Anki, then retry.")
+                        return
+                    self._send(200, {
+                        "from": from_decks,
+                        "to": list(taxonomy.approved_decks),
+                    })
+                    return
+
+                if method == "POST" and path in ("/api/migrate/plan",
+                                                 "/api/migrate/apply"):
+                    assert body is not None
+                    from_deck = str(body.get("from") or "")
+                    to_deck = str(body.get("to") or "")
+                    category = str(body["category"]) if body.get("category") else None
+                    if not from_deck or not to_deck:
+                        self._json_error(400, "Both 'from' and 'to' decks are required.")
+                        return
+                    config = ctx.load()
+                    apply = path.endswith("/apply")
+                    if apply:
+                        with ctx.run.lock:
+                            if ctx.run.busy:
+                                self._json_error(
+                                    409, "A run job is busy — retry when it finishes.")
+                                return
+                    try:
+                        if apply:
+                            pull_if_repo(_personal_dir(config))
+                        plan, client, source, lines = _build_migration_plan(
+                            config, from_deck, to_deck, category)
+                        if not apply:
+                            self._send(200, _plan_payload(plan))
+                            return
+                        result = run_migration(plan, client, source, lines)
+                        commit_and_push_if_repo(
+                            _personal_dir(config),
+                            f"flashcards migrate: {plan.from_deck} -> "
+                            f"{plan.to_deck} ({result.summary()})")
+                    except (MigrationError, ConfigError, SettingsError) as e:
+                        self._json_error(400, str(e))
+                        return
+                    except AnkiConnectError as e:
+                        self._json_error(502, str(e))
+                        return
+                    except PersonalRepoError as e:
+                        self._json_error(409, str(e))
+                        return
+                    taxonomy = load_taxonomy(config.taxonomy_file)
+                    self._send(200, {
+                        "moved": result.moved,
+                        "rewritten": result.rewritten,
+                        "plan": _plan_payload(plan),
+                        "decks": _decks_payload(config, taxonomy),
                     })
                     return
 

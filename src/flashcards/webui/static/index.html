@@ -122,6 +122,35 @@
       </form>
       <div id="suggest-box" class="stack" hidden></div>
     </div>
+    <div class="card stack" id="migrate-card">
+      <div class="card__head">
+        <h2>Move cards between decks</h2>
+      </div>
+      <p class="field__hint">Moves the Anki cards (scheduling stays intact)
+        and rewrites the matching Markdown <span class="mono">Deck:</span>
+        lines — pending cards included.</p>
+      <div class="field">
+        <label class="field__label" for="mig-from">From deck</label>
+        <select class="select" id="mig-from"></select>
+      </div>
+      <div class="field">
+        <label class="field__label" for="mig-to">To deck</label>
+        <select class="select" id="mig-to"></select>
+        <span class="field__hint">Approved decks only.</span>
+      </div>
+      <div class="row">
+        <button class="btn" id="btn-mig-preview" type="button">Preview</button>
+      </div>
+      <div class="stack" id="mig-plan" hidden>
+        <p class="mono" id="mig-summary"></p>
+        <p class="field__hint" id="mig-warnings"></p>
+        <div class="row">
+          <button class="btn btn--primary" id="btn-mig-apply" type="button">Move cards</button>
+          <button class="btn btn--ghost" id="btn-mig-cancel" type="button">Cancel</button>
+        </div>
+      </div>
+      <p class="field__hint" id="mig-anki-down" hidden></p>
+    </div>
     <div class="card stack" id="proposed-card" hidden>
       <div class="card__head">
         <h2>Proposed decks <span class="tab__count" id="proposed-count">0</span></h2>

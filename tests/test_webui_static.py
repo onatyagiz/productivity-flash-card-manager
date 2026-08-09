@@ -121,3 +121,27 @@ def test_only_the_selected_tab_panel_starts_visible():
         if "hidden" not in tag
     ]
     assert visible == ["config"], f"expected only config open on load, got {visible}"
+
+
+# ----------------------------------------------------- move-cards panel (M5)
+
+JS = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+
+
+def test_decks_panel_has_move_cards_elements():
+    assert 'id="mig-from"' in INDEX, "needs a From-deck select"
+    assert 'id="mig-to"' in INDEX, "needs a To-deck select"
+    assert 'id="btn-mig-preview"' in INDEX, "needs a Preview button"
+    assert 'id="btn-mig-apply"' in INDEX, "needs an Apply button"
+
+
+def test_move_cards_result_starts_hidden():
+    tag = re.search(r'<div[^>]*\bid="mig-plan"[^>]*>', INDEX)
+    assert tag is not None, "needs a preview-result container"
+    assert "hidden" in tag.group(0), "apply must be unreachable before a preview"
+
+
+def test_app_js_calls_the_migrate_endpoints():
+    assert "/api/migrate/decks" in JS
+    assert "/api/migrate/plan" in JS
+    assert "/api/migrate/apply" in JS

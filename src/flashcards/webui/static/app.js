@@ -115,6 +115,7 @@
     fillForm(data.config);
     await refreshDecks();
     await refreshCategories();
+    await refreshMigrate();
     await refreshLogs();
   }
 
@@ -269,6 +270,85 @@
     } catch (e) {
       box.hidden = false;
       box.innerHTML = `<p class="field__hint">${escapeHtml(e.message)}</p>`;
+    }
+  }
+
+  async function refreshMigrate() {
+    const down = $("#mig-anki-down");
+    try {
+      const data = await api("GET", "/api/migrate/decks");
+      down.hidden = true;
+      fillSelect($("#mig-from"), data.from || []);
+      fillSelect($("#mig-to"), data.to || []);
+    } catch (e) {
+      down.hidden = false;
+      down.textContent = e.message;
+    }
+    migSyncButtons();
+  }
+
+  function fillSelect(sel, names) {
+    const prev = sel.value;
+    sel.innerHTML = "";
+    for (const name of names) {
+      const opt = document.createElement("option");
+      opt.value = name;
+      opt.textContent = name;
+      sel.appendChild(opt);
+    }
+    if (names.includes(prev)) sel.value = prev;
+  }
+
+  function migSyncButtons() {
+    const from = $("#mig-from").value;
+    const to = $("#mig-to").value;
+    $("#btn-mig-preview").disabled = !from || !to || from === to;
+    // Any change invalidates a previous preview.
+    $("#mig-plan").hidden = true;
+  }
+
+  async function migratePreview() {
+    const body = { from: $("#mig-from").value, to: $("#mig-to").value };
+    try {
+      const plan = await api("POST", "/api/migrate/plan", body);
+      const queues = Object.entries(plan.queue_counts || {})
+        .map(([label, n]) => `${n} ${label}`)
+        .join(", ");
+      $("#mig-summary").textContent =
+        `${plan.moves} Anki card(s) will move` +
+        (queues ? ` (${queues})` : "") +
+        `; ${plan.rewrites} Deck: line(s) will be rewritten` +
+        (plan.pending ? ` (${plan.pending} pending)` : "") + ".";
+      const warnings = [];
+      if (plan.md_only) warnings.push(`${plan.md_only} imported card(s) have no Anki match`);
+      if (plan.anki_only) warnings.push(`${plan.anki_only} Anki card(s) have no Markdown block`);
+      if (plan.excluded_filtered) warnings.push(`${plan.excluded_filtered} card(s) skipped (parked in a filtered deck)`);
+      $("#mig-warnings").textContent =
+        warnings.length ? `⚠ ${warnings.join("; ")} — details in Logs.` : "";
+      $("#btn-mig-apply").textContent = `Move ${plan.moves} card(s)`;
+      $("#mig-plan").hidden = false;
+    } catch (e) {
+      $("#mig-plan").hidden = true;
+      showBanner("err", "Preview failed", e.message);
+    }
+  }
+
+  async function migrateApply() {
+    const body = { from: $("#mig-from").value, to: $("#mig-to").value };
+    const btn = $("#btn-mig-apply");
+    btn.disabled = true;
+    try {
+      const data = await api("POST", "/api/migrate/apply", body);
+      $("#mig-plan").hidden = true;
+      showBanner("ok", "Cards moved",
+        `${data.moved} card(s) → ${body.to}; ${data.rewritten} Deck: line(s) rewritten.`);
+      await refreshDecks();
+      await refreshMigrate();
+      await refreshLogs();
+    } catch (e) {
+      showBanner("err", "Migration failed", e.message);
+    } finally {
+      btn.disabled = false;
     }
   }
 
@@ -446,6 +526,15 @@
     });
 
     $("#btn-suggest").addEventListener("click", () => suggestDecks());
+
+    $("#btn-mig-preview").addEventListener("click", () => migratePreview());
+    $("#btn-mig-apply").addEventListener("click", () => migrateApply());
+    $("#btn-mig-cancel").addEventListener("click", () => {
+      $("#mig-plan").hidden = true;
+    });
+    ["mig-from", "mig-to"].forEach((id) => {
+      $(`#${id}`).addEventListener("change", migSyncButtons);
+    });
 
     $("#cat-add-form").addEventListener("submit", async (ev) => {
       ev.preventDefault();

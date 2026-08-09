@@ -86,7 +86,8 @@ class FakeAnkiClient(AnkiClient):
     def __init__(self, decks: list[str] | None = None,
                  fail_fronts: set[str] | None = None,
                  duplicate_fronts: set[str] | None = None,
-                 unreachable: bool = False):
+                 unreachable: bool = False,
+                 cards: list[dict] | None = None):
         super().__init__(url="http://fake")
         self.decks = decks if decks is not None else ["Default"]
         self.fail_fronts = fail_fronts or set()
@@ -95,6 +96,10 @@ class FakeAnkiClient(AnkiClient):
         self.added: list[dict] = []
         self.created_decks: list[str] = []
         self.next_id = 1000
+        # Card store for the migration surface. Each entry:
+        # {"cardId", "front", "deck", "queue", "type", "tags"}.
+        self.cards = cards if cards is not None else []
+        self.deck_changes: list[tuple[list[int], str]] = []
 
     def invoke(self, action, **params):
         raise AssertionError(f"unexpected raw invoke({action!r}) in tests")
@@ -105,6 +110,7 @@ class FakeAnkiClient(AnkiClient):
         return 6
 
     def deck_names(self):
+        self._check_reachable()
         return list(self.decks)
 
     def ensure_deck(self, deck):
@@ -128,3 +134,46 @@ class FakeAnkiClient(AnkiClient):
             "tags": [card.category],
         })
         return self.next_id
+
+    def _check_reachable(self):
+        if self.unreachable:
+            raise AnkiConnectError("Cannot reach AnkiConnect at http://fake")
+
+    def find_cards(self, query):
+        """Supports the narrow grammar build_query() emits:
+        deck:"X" optionally followed by tag:"t"."""
+        import re
+
+        self._check_reachable()
+        match = re.fullmatch(r'deck:"([^"]+)"(?:\s+tag:"([^"]+)")?', query)
+        if match is None:
+            raise AssertionError(f"FakeAnkiClient cannot parse query {query!r}")
+        deck, tag = match.group(1), match.group(2)
+        return [
+            c["cardId"] for c in self.cards
+            if c["deck"] == deck and (tag is None or tag in c.get("tags", []))
+        ]
+
+    def cards_info(self, card_ids):
+        self._check_reachable()
+        by_id = {c["cardId"]: c for c in self.cards}
+        return [
+            {
+                "cardId": c["cardId"],
+                "deckName": c["deck"],
+                "queue": c["queue"],
+                "type": c["type"],
+                "fields": {"Front": {"value": c["front"]}},
+            }
+            for i in card_ids
+            if (c := by_id.get(int(i))) is not None
+        ]
+
+    def change_deck(self, card_ids, deck):
+        self._check_reachable()
+        self.deck_changes.append(([int(i) for i in card_ids], deck))
+        ids = {int(i) for i in card_ids}
+        for c in self.cards:
+            if c["cardId"] in ids:
+                c["deck"] = deck
+        self.ensure_deck(deck)

@@ -21,6 +21,13 @@ from .config import (
     save_config,
 )
 from .csv_io import run_export_csv, run_mark_imported
+from .deck_migration import (
+    MigrationError,
+    MigrationPlan,
+    build_query,
+    plan_migration,
+    run_migration,
+)
 from .logging_setup import logger, setup_logging
 from .parser import parse_file
 from .reformat import run_reformat
@@ -84,6 +91,17 @@ def build_parser() -> argparse.ArgumentParser:
                             help="set Imported dates after a manual CSV import")
     p_mark.add_argument("--from-csv", help="only mark cards present in this exported CSV")
     p_mark.add_argument("--date", help="import date to record (default: today)")
+
+    p_migrate = sub.add_parser("migrate", parents=[common],
+                               help="move cards from one Anki deck to another")
+    p_migrate.add_argument("from_deck", metavar="FROM_DECK",
+                           help="deck the cards are in now")
+    p_migrate.add_argument("to_deck", metavar="TO_DECK",
+                           help="approved deck to move them to")
+    p_migrate.add_argument("--category",
+                           help="only cards with this category (Anki tag)")
+    p_migrate.add_argument("--apply", action="store_true",
+                           help="execute the migration (default: dry-run listing)")
 
     p_reformat = sub.add_parser("reformat", parents=[common],
                                 help="add the metadata lines old cards are missing")
@@ -158,6 +176,55 @@ def cmd_check(path: Path, config, taxonomy) -> int:
     logger.info("parsed=%d pending=%d errors=%d warnings=%d held=%d",
                 len(cards), pending, len(all_errors), len(warnings), len(held))
     return 1 if all_errors else 0
+
+
+def _print_migration_plan(plan: MigrationPlan, path: Path) -> None:
+    scope = f" (category {plan.category!r})" if plan.category else ""
+    print(f"Migrate {plan.from_deck!r} -> {plan.to_deck!r}{scope}")
+
+    queues = ", ".join(f"{n} {label}" for label, n in sorted(plan.queue_counts.items()))
+    print(f"  {len(plan.moves)} Anki card(s) will move"
+          + (f" ({queues})" if queues else ""))
+    print(f"  {len(plan.md_rewrites)} Deck: line(s) will be rewritten in {path}"
+          + (f" ({plan.pending_rewrites} pending)" if plan.pending_rewrites else ""))
+
+    for move in plan.excluded_filtered:
+        logger.warning("Skipping %r — parked in filtered deck %r; empty that "
+                       "deck first", move.front, move.deck)
+    for card in plan.md_only:
+        logger.warning("Markdown card %r is imported but has no Anki card in "
+                       "%r — its Deck: line is rewritten anyway",
+                       card.short_q(), plan.from_deck)
+    for move in plan.anki_only:
+        logger.warning("Anki card %r has no Markdown block — it moves anyway",
+                       move.front)
+
+
+def cmd_migrate(path: Path, args, config: Config) -> int:
+    personal_dir = Path(config.taxonomy_file).expanduser().parent
+    pull_if_repo(personal_dir)
+    taxonomy = load_taxonomy(config.taxonomy_file)
+    client = AnkiClient(config.anki_connect_url)
+
+    cards, _, lines = parse_file(path)
+    infos = client.cards_info(client.find_cards(build_query(args.from_deck,
+                                                            args.category)))
+    plan = plan_migration(cards, infos, args.from_deck, args.to_deck,
+                          taxonomy, category=args.category)
+    _print_migration_plan(plan, path)
+
+    if not args.apply:
+        print("Dry run — pass --apply to migrate.")
+        return 0
+
+    result = run_migration(plan, client, path, lines)
+    commit_and_push_if_repo(
+        personal_dir,
+        f"flashcards migrate: {plan.from_deck} -> {plan.to_deck} "
+        f"({result.summary()})")
+    print(f"Moved {result.moved} card(s); rewrote {result.rewritten} "
+          f"Deck: line(s). {result.summary()}")
+    return 0
 
 
 def cmd_config(args, config: Config) -> int:
@@ -300,6 +367,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "check":
             return cmd_check(path, config, load_taxonomy(config.taxonomy_file))
 
+        if args.command == "migrate":
+            return cmd_migrate(path, args, config)
+
         if args.command == "sync":
             personal_dir = Path(config.taxonomy_file).expanduser().parent
             pull_if_repo(personal_dir)
@@ -328,7 +398,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
     except (ConfigError, SettingsError, CardFormatError, TaxonomyError,
-            PersonalRepoError) as e:
+            PersonalRepoError, MigrationError) as e:
         # Something the user can fix: a bad path, key, value, or deck name.
         logger.error("%s", e)
         return 2

@@ -10,6 +10,7 @@ from pathlib import Path
 from .models import Card
 
 IMPORTED_RE = re.compile(r"^(\*\s+\*\*Imported:\*\*)\s*.*$")
+DECK_RE = re.compile(r"^(\*\s+\*\*Deck:\*\*)\s*.*$")
 
 
 def set_imported(lines: list[str], card: Card, date: str) -> list[str]:
@@ -32,6 +33,26 @@ def set_imported(lines: list[str], card: Card, date: str) -> list[str]:
     insert_at = card.block_end
     eol = "\n"
     new_lines.insert(insert_at, f"* **Imported:** {date}{eol}")
+    return new_lines
+
+
+def set_deck(lines: list[str], card: Card, deck: str) -> list[str]:
+    """Return a new line list with the card's Deck line set to `deck`.
+
+    Mirror of set_imported: replace within the card's block only, insert at
+    the block end if the line is missing.
+    """
+    new_lines = list(lines)
+
+    for i in range(card.block_start, card.block_end):
+        stripped = new_lines[i].rstrip("\n")
+        match = DECK_RE.match(stripped)
+        if match:
+            eol = "\n" if new_lines[i].endswith("\n") else ""
+            new_lines[i] = f"{match.group(1)} {deck}{eol}"
+            return new_lines
+
+    new_lines.insert(card.block_end, f"* **Deck:** {deck}\n")
     return new_lines
 
 

@@ -72,3 +72,15 @@ class AnkiClient:
         # Escape double quotes for the Anki search syntax.
         escaped = front.replace('"', '\\"')
         return self.invoke("findNotes", query=f'"Front:{escaped}"')
+
+    def find_cards(self, query: str) -> list[int]:
+        return self.invoke("findCards", query=query)
+
+    def cards_info(self, card_ids: list[int]) -> list[dict]:
+        # IDs must stay numeric: AnkiConnect returns empty entries for strings.
+        return self.invoke("cardsInfo", cards=[int(i) for i in card_ids])
+
+    def change_deck(self, card_ids: list[int], deck: str) -> None:
+        # changeDeck preserves all scheduling state and creates `deck` if
+        # missing; one batch per migration.
+        self.invoke("changeDeck", cards=[int(i) for i in card_ids], deck=deck)

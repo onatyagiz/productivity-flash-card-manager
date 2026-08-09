@@ -13,15 +13,12 @@ removed after completion).
   file which have a native file picker. Reuse the `/api/pick-file` endpoint
   (new `kind: "toml"` filter) and the existing `browsePath` helper in
   `app.js`.
-- **Deck-to-deck card migration**: move a selected set of cards from one
-  Anki deck to another (AnkiConnect `changeDeck`), with a dry-run listing
-  and Markdown `Deck:` lines updated to match. Prerequisite machinery for
-  the subdeck-hierarchy migration below.
-- **Anki scheduling-data research**: survey what AnkiConnect exposes for
-  rearranging cards — new-card queue positions (`due` on `queue == 0`),
-  per-preset `desiredRetention`, FSRS stability/retrievability per card —
-  and which write paths are safe (`setSpecificValueOfCard` guards,
-  `setDueDate`, `forgetCards`). Feeds the priority-tiers design below.
+Shipped 2026-08-09: **deck-to-deck card migration** (`flashcards migrate`
+CLI + the Decks tab's "Move cards between decks" panel), per
+`docs/superpowers/plans/2026-08-09-deck-migration-plan.md`. That plan's
+design section also records the Anki scheduling-data research findings
+(changeDeck preserves all scheduling state; per-card FSRS data is not
+API-reachable; retention is per-preset; the collection still runs SM-2).
 
 ## Roadmap (planned evolutions, spec §7)
 
@@ -33,7 +30,13 @@ removed after completion).
 - **Card priority**: `Priority:` field (`core` | `useful` | `nice-to-know`)
   assigned at creation; drives FSRS retention tiers per deck preset and
   banded new-card introduction order. Deliberately deferred: priority-based
-  suspension and prerequisite (`depends-on`) gating.
+  suspension and prerequisite (`depends-on`) gating. Design constraints
+  from the 2026-08-08 research: retention is per-preset (= per deck), so
+  per-card tiers require subdeck-per-tier (aligns with the subdeck
+  hierarchy above); FSRS must first be enabled manually in Anki (the
+  collection is still on SM-2, and the toggle is not API-reachable); the
+  only new-card reposition path is a guarded `setSpecificValueOfCard`
+  raw-column write.
 - **Cowork job**: a claude.ai cloud job that harvests flashcards from past
   conversations into per-source inbox files in the personal repo
   (`onatyagiz/productivity-personal-notes`) and acts as weekly reconciler
