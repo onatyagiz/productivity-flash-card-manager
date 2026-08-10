@@ -274,15 +274,19 @@
   }
 
   async function refreshMigrate() {
+    const form = $("#mig-form");
     const down = $("#mig-anki-down");
     try {
       const data = await api("GET", "/api/migrate/decks");
-      down.hidden = true;
       fillSelect($("#mig-from"), data.from || []);
       fillSelect($("#mig-to"), data.to || []);
+      form.hidden = false;
+      down.hidden = true;
     } catch (e) {
+      // Anki unreachable: a dead form helps nobody — offer Start Anki instead.
+      form.hidden = true;
       down.hidden = false;
-      down.textContent = e.message;
+      $("#mig-anki-down-msg").textContent = e.message;
     }
     migSyncButtons();
   }
@@ -435,6 +439,7 @@
       showBanner(kind, title, output || `exit ${data.exit_code}`);
       await refreshLogs();
       await refreshDecks();
+      await refreshMigrate();
     } catch (e) {
       setBusy(false);
       showBanner("err", "Status poll failed", e.message);

@@ -145,3 +145,27 @@ def test_app_js_calls_the_migrate_endpoints():
     assert "/api/migrate/decks" in JS
     assert "/api/migrate/plan" in JS
     assert "/api/migrate/apply" in JS
+
+
+def test_anki_down_state_offers_start_anki():
+    """With Anki unreachable the form is useless — the down-state block must
+    offer the existing start-anki run instead of a dead pair of selects."""
+    tag = re.search(r'<div[^>]*\bid="mig-anki-down"[^>]*>', INDEX)
+    assert tag is not None, "mig-anki-down must be a container, not a bare <p>"
+    assert "hidden" in tag.group(0)
+    block = re.search(r'<div[^>]*\bid="mig-anki-down".*?</div>', INDEX, re.DOTALL)
+    assert 'data-run="start-anki"' in block.group(0), \
+        "down-state needs a Start Anki button"
+
+
+def test_migrate_form_is_toggleable():
+    """JS hides the form while Anki is down, so it needs a wrapper id."""
+    assert 'id="mig-form"' in INDEX
+
+
+def test_run_completion_refreshes_migrate_dropdowns():
+    """After any run (notably start-anki) the deck lists must be re-fetched —
+    otherwise the dropdowns stay dead until a full page reload."""
+    body = re.search(r"async function pollStatus\(\)\s*\{(.*?)\n  \}", JS, re.DOTALL)
+    assert body is not None
+    assert "refreshMigrate(" in body.group(1)
