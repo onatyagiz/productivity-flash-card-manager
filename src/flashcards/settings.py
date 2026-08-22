@@ -374,6 +374,7 @@ def pick_file(*, kind: str = "markdown",
     kind:
       - ``markdown`` — open an existing Markdown/text file
       - ``toml`` — open an existing taxonomy TOML file
+      - ``env`` — open an existing LLM keys env file
       - ``log`` — save-style dialog (path may not exist yet)
 
     macOS only. Raises `PickCancelled` on dismiss, `SettingsError` otherwise.
@@ -408,6 +409,17 @@ tell application "SystemUIServer"
     return POSIX path of theFile
 end tell
 """
+    elif kind == "env":
+        # No `of type` filter: .env files have no standard UTI either.
+        loc = " default location _default ¬\n" if folder else ""
+        script = f"""\
+tell application "SystemUIServer"
+    activate
+{default_clause}    set theFile to choose file with prompt "Select LLM keys file" ¬
+{loc}        without multiple selections allowed
+    return POSIX path of theFile
+end tell
+"""
     elif kind == "log":
         loc = " default location _default ¬\n" if folder else ""
         default_name = "flashcards.log"
@@ -423,7 +435,8 @@ end tell
 """
     else:
         raise SettingsError(
-            f"Unknown pick kind {kind!r}. Use 'markdown', 'log', or 'toml'."
+            f"Unknown pick kind {kind!r}. Use 'markdown', 'log', 'toml', "
+            f"or 'env'."
         )
 
     return _run_osascript(script)

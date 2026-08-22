@@ -16,6 +16,7 @@ import pytest
 
 import flashcards.webui.server as webui_server
 from flashcards.config import Config, save_config
+from flashcards.llm import LLMError
 
 from conftest import FakeAnkiClient, taxonomy_toml
 
@@ -79,6 +80,7 @@ def rev(tmp_path, monkeypatch):
         source_file=str(source),
         taxonomy_file=str(tax),
         log_file=str(tmp_path / "test.log"),
+        llm_keys_file=str(tmp_path / "llm-keys.env"),
     ), cfg)
 
     client = FakeAnkiClient(
@@ -214,6 +216,146 @@ def test_rewrite_requires_fields(rev):
         "card_id": 1, "question": "q", "answer": "a",
     })
     assert status == 400
+
+
+class FakeWebLLM:
+    """Stands in for LLMClient inside the server; class-level knobs per test."""
+
+    instances: list = []
+    reply: dict = {}
+    error: Exception | None = None
+
+    def __init__(self, spec, *, timeout=60.0, env=None):
+        from flashcards.llm import split_spec
+
+        self.provider, self.model = split_spec(spec)
+        self.spec = spec
+        self.timeout = timeout
+        self.env = env
+        self.calls: list[tuple[str, str]] = []
+        FakeWebLLM.instances.append(self)
+
+    def complete_json(self, system, user):
+        self.calls.append((system, user))
+        if FakeWebLLM.error is not None:
+            raise FakeWebLLM.error
+        return dict(FakeWebLLM.reply)
+
+
+@pytest.fixture
+def fake_llm(monkeypatch):
+    FakeWebLLM.instances = []
+    FakeWebLLM.reply = {"question": "Better Q?", "answer": "Better A."}
+    FakeWebLLM.error = None
+    monkeypatch.setattr(webui_server, "LLMClient", FakeWebLLM)
+    return FakeWebLLM
+
+
+def test_propose_uses_the_config_default_model(rev, fake_llm):
+    before = rev.source.read_text(encoding="utf-8")
+    status, payload = _request(rev.base, "POST", "/api/review/propose", {
+        "question": "What is a branch?",
+        "answer": "An independent line of work in git.",
+        "guidance": "mention commits",
+    })
+    assert status == 200
+    assert payload["question"] == "Better Q?"
+    assert payload["answer"] == "Better A."
+    assert payload["model"] == Config().llm_default
+
+    client = fake_llm.instances[0]
+    assert client.spec == Config().llm_default
+    system, user = client.calls[0]
+    assert "What is a branch?" in user
+    assert "mention commits" in user
+    # Proposals are read-only: nothing written, nothing committed.
+    assert rev.source.read_text(encoding="utf-8") == before
+    assert rev.commits == []
+    assert rev.client.field_updates == []
+    assert rev.client.flag_updates == []
+
+
+def test_propose_accepts_a_model_override(rev, fake_llm):
+    status, payload = _request(rev.base, "POST", "/api/review/propose", {
+        "question": "q", "answer": "a",
+        "model": "gemini:gemini-2.5-flash",
+    })
+    assert status == 200
+    assert payload["model"] == "gemini:gemini-2.5-flash"
+    assert fake_llm.instances[0].spec == "gemini:gemini-2.5-flash"
+
+
+def test_propose_rejects_a_bad_model_spec(rev, fake_llm):
+    status, payload = _request(rev.base, "POST", "/api/review/propose", {
+        "question": "q", "answer": "a", "model": "not-a-spec",
+    })
+    assert status == 400
+    assert "provider:model" in payload["error"]
+
+
+def test_propose_requires_a_question(rev, fake_llm):
+    status, _ = _request(rev.base, "POST", "/api/review/propose", {
+        "answer": "a",
+    })
+    assert status == 400
+    assert fake_llm.instances == []
+
+
+def test_propose_llm_failure_is_502(rev, fake_llm):
+    fake_llm.error = LLMError("anthropic rejected the API key (HTTP 401)")
+    status, payload = _request(rev.base, "POST", "/api/review/propose", {
+        "question": "q", "answer": "a",
+    })
+    assert status == 502
+    assert "API key" in payload["error"]
+
+
+def test_propose_bad_llm_reply_is_502(rev, fake_llm):
+    fake_llm.reply = {"question": "only a question"}
+    status, payload = _request(rev.base, "POST", "/api/review/propose", {
+        "question": "q", "answer": "a",
+    })
+    assert status == 502
+    assert "question" in payload["error"]
+
+
+def test_propose_passes_keys_file_env_to_the_client(rev, fake_llm, tmp_path):
+    from flashcards.llm import write_key_file
+
+    write_key_file(tmp_path / "llm-keys.env",
+                   {"ANTHROPIC_API_KEY": "sk-from-file"})
+    status, _ = _request(rev.base, "POST", "/api/review/propose", {
+        "question": "q", "answer": "a",
+    })
+    assert status == 200
+    env = fake_llm.instances[0].env
+    assert env is not None
+    assert env["ANTHROPIC_API_KEY"] == "sk-from-file"
+
+
+def test_llm_ping_endpoint_replies_with_the_model(rev, fake_llm):
+    fake_llm.reply = {"ok": True}
+    status, payload = _request(rev.base, "POST", "/api/llm/ping", {})
+    assert status == 200
+    assert payload["model"] == Config().llm_default
+    assert payload["reply"] == {"ok": True}
+
+
+def test_llm_ping_endpoint_accepts_a_model_override(rev, fake_llm):
+    fake_llm.reply = {"ok": True}
+    status, payload = _request(rev.base, "POST", "/api/llm/ping", {
+        "model": "openai:gpt-5-mini",
+    })
+    assert status == 200
+    assert payload["model"] == "openai:gpt-5-mini"
+    assert fake_llm.instances[0].spec == "openai:gpt-5-mini"
+
+
+def test_llm_ping_endpoint_reports_failures_as_502(rev, fake_llm):
+    fake_llm.error = LLMError("No anthropic API key — set ANTHROPIC_API_KEY.")
+    status, payload = _request(rev.base, "POST", "/api/llm/ping", {})
+    assert status == 502
+    assert "API key" in payload["error"]
 
 
 def test_rewrite_while_run_job_busy_is_409(rev, monkeypatch):

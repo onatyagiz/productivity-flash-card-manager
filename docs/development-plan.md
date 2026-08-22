@@ -18,9 +18,9 @@ Shipped so far:
   retention is per-preset; the collection still runs SM-2.
 - **2026-08-22 — data repair, taxonomy Browse…, flagged-card Review tab
   (stage 1).** Removed the `test 1 2?` Markdown block (`flashcards check`
-  → 210 cards); Anki had no matching note, so `deleteNotes` was a no-op.
-  Config panel `taxonomy_file` now has a Browse… button (`kind: "toml"`).
-  Review tab lists Anki flags 1–7, joins on Front, and saves Q/A via
+  → 210 cards); Anki had no matching note. Config panel `taxonomy_file`
+  now has a Browse… button (`kind: "toml"`). Review tab lists Anki flags
+  1–7, classifies with Split / Prereq / Rewrite, and saves Q/A via
   `writeback.set_qa` + `updateNoteFields` + flag clear. D2: Q/A editor
   only. D3: `set_qa` lives in `writeback.py`.
 
@@ -32,51 +32,103 @@ multi-day; a format/architecture change with data migration.
 
 | # | Item                                       | Difficulty        | Blocked by |
 |---|--------------------------------------------|-------------------|------------|
-| 4 | Flagged-card review — stage 2 (LLM)        | M+                | decision D1 |
-| 5 | Chat capture from claude.ai ("Cowork job") | M code + unknowns | tests T1–T7; decision D4 |
-| 6 | Subdeck hierarchy                          | L                 | — (do before #7) |
-| 7 | Card priority tiers                        | M–L               | #6; decision D8 |
+| 1 | Flagged-card review — stage 2 (LLM)        | M+                | — (planned below) |
+| 2 | Chat capture from claude.ai ("Cowork job") | M code + unknowns | tests T1–T7; decision D4 |
+| 3 | Subdeck hierarchy                          | L                 | — (do before #4) |
+| 4 | Card priority tiers                        | M–L               | #3; decision D8 |
 
-Suggested order: run the T-checks for 5 in parallel — they are app checks
-on the phone/Mac, no coding; then pick 4 or 5. 6 and 7 stay parked until
-card volume makes them worth it.
+Suggested order: run the T-checks for #2 in parallel — they are app
+checks on the phone/Mac, no coding; then pick #1 or #2. #3 and #4 stay
+parked until card volume makes them worth it.
 
-## 1. `new-concepts.md` data repair (S) — done 2026-08-22
+## 1. Flagged-card review — stage 2 (LLM) (M+) — planned 2026-08-22
 
-Removed the `test 1 2?` / `3-4` Markdown block; inserted the missing blank
-line before "What is a quadratic function?"; collapsed the leftover double
-blank. `flashcards check` reports `parsed=210 pending=0 errors=0`. Anki
-lookup (`Front:test 1 2?`, English deck, `3-4`) found no note — nothing to
-`deleteNotes`. D7 field-order normalisation was skipped (still open).
-
-## 2. Browse… button for `taxonomy_file` (S) — done 2026-08-22
-
-Config panel Taxonomy file matches Source / Log: Browse… calls
-`/api/pick-file` with `kind: "toml"` (existing-file dialog). Default folder
-is the configured `taxonomy_file`.
-
-## 3–4. Flagged-card review & repair (M done, then M+)
-
-Triage bad cards during Anki review with flag colors (red = split,
-orange = needs prereqs, green = rewrite in place), then repair them from
-a new web-UI Review tab. Spec:
+Stage 1 is live on the Review tab (filters, classify buttons, manual
+Q/A rewrite). Spec:
 `docs/superpowers/specs/2026-08-12-flagged-card-review-design.md`.
 
-- **Stage 1 (M) — done 2026-08-22.** Review tab lists flagged cards with
-  All / Split / Prereq / Rewrite / Unclass. filters. Split / Prereq /
-  Rewrite under the list classify the selected card
-  (`POST /api/review/classify`, Anki flags 1/2/3). Manual Q/A editor;
-  `updateNoteFields` keeps scheduling intact. Block-level Q/A rewriting
-  is `writeback.set_qa`. Other endpoints: `GET /api/review/flags`,
-  `POST /api/review/rewrite`, `POST /api/review/clear-flag`.
-  Splitting/prereq authoring stays manual until stage 2.
-- **Stage 2 (M+)** — LLM (Large Language Model) proposals for
-  splits/rewrites driven by user guidance; editable drafts; accept writes
-  Markdown first, then Anki. Adds the pipeline's first delete path
-  (`deleteNotes` on accepted splits) and its first LLM dependency — see
-  decisions D1–D3.
+Stage 2 adds LLM proposals driven by user guidance; editable drafts;
+accept writes Markdown first, then Anki. Adds the pipeline's first
+delete path (`deleteNotes` on accepted splits).
 
-## 5. Chat capture from claude.ai — the "Cowork job" (M code + unknowns)
+### Design (agreed 2026-08-22)
+
+**Provider layer** — a new `llm.py` module speaks to three providers
+over plain HTTPS with `urllib` (no SDKs — same zero-dependency style as
+`AnkiClient`): Anthropic Messages, OpenAI Chat Completions, and Google
+Gemini `generateContent` (useful for mathematics-heavy cards). Models
+are named `provider:model` strings. Every call requests JSON output
+(OpenAI `response_format`, Gemini `responseMimeType`; Anthropic by
+prompt) and parses it defensively. This resolves D1.
+
+**Config** — new `[llm]` section in `config.toml`:
+
+```toml
+[llm]
+default = "anthropic:claude-haiku-4-5"
+models = [
+  "anthropic:claude-haiku-4-5",
+  "openai:gpt-5-mini",
+  "gemini:gemini-2.5-flash",
+]
+timeout = 60
+keys_file = "~/.config/flashcards/llm-keys.env"
+```
+
+`models` populates a model picker on the Review tab so a different
+provider can be chosen per proposal (e.g. Gemini for math cards). API
+keys never appear in config or any repo: at call time the
+`ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY` environment
+variables win, with `keys_file` (env-style, chmod 600, editable from the
+Config tab's "LLM API keys" card, created with a template on first save)
+filling anything unset. `flashcards llm-ping` and the UI's Test
+connection button verify a key end to end.
+
+**Failure handling** — one typed error (`LLMError`) with a clear,
+user-facing message surfaced in the Review tab like existing errors:
+
+- Missing/invalid key (no env var, HTTP 401/403): fail immediately, no
+  retry; the message names the env var to set.
+- Transient (HTTP 429, 5xx, network error, timeout, malformed JSON in
+  the reply): retry once, then fail.
+- Proposals are read-only — a failed or half-finished LLM call never
+  touches Markdown or Anki. Accept paths keep the stage-1 ordering
+  (resolve note id → Markdown write → Anki write → flag) so there are
+  no new partial-write states; the Anki delete in M4 happens strictly
+  last, after the Markdown write succeeds.
+
+**Prompting** — proposal prompts embed the card-quality contract from
+the agent rules: self-contained, acronyms expanded alongside the
+abbreviation, optional one-sentence `(Reminder: …)` prefix on the
+question, one idea per card, plain text (Anki renders fields verbatim).
+
+### Milestones (tests first; user-tests after each)
+
+- **M1 — LLM provider layer.** `[llm]` config load/render/save;
+  `llm.py` with `complete_json(system, user)` for all three providers
+  via an injectable transport (mirrors the `AnkiClient` test pattern);
+  error taxonomy + single-retry policy. A `flashcards llm-ping
+  [--model provider:model]` subcommand sends a trivial prompt so each
+  key/provider can be verified from the terminal.
+- **M2 — Rewrite proposals.** `review.propose_rewrite(card, guidance,
+  llm)` returns a proposed Q/A; `POST /api/review/propose` (kind
+  `rewrite`); Review tab gains a guidance box, model picker, and
+  "Propose rewrite" button that pre-fills the existing Q/A editor —
+  the user edits and saves with the stage-1 Save rewrite.
+- **M3 — Prereq drafts.** Kind `prereq` returns N new-card drafts
+  (Q/A + Category/Deck); a drafts panel renders them editable; accept
+  appends them as pending blocks to the source Markdown (new
+  `writeback.append_cards`) and clears the original's flag; the normal
+  sync imports them with its usual dedupe and taxonomy gating.
+- **M4 — Split drafts + delete.** Same drafts panel for kind `split`;
+  accept appends the replacement cards, removes the original Markdown
+  block (new `writeback.delete_block`), then `deleteNotes` the original
+  — the pipeline's first delete path, behind an explicit confirm step.
+
+Order is by risk: M2 is stage-1 machinery plus a pre-fill; M3 is
+append-only; M4 carries the delete.
+
+## 2. Chat capture from claude.ai — the "Cowork job" (M code + unknowns)
 
 **Goal**: harvest concept flashcards from past claude.ai conversations
 (mobile included) into the Markdown master file. One architectural
@@ -136,7 +188,7 @@ pending blocks, archive the processed batch — after which the normal
 sync imports them. Plus a harvest prompt / project instruction on the
 claude.ai side.
 
-## 6. Subdeck hierarchy (L)
+## 3. Subdeck hierarchy (L)
 
 The card carries a single field (`Deck: Software Engineering::Git`)
 subsuming Category; `taxonomy.toml` becomes a tree of allowed paths;
@@ -146,7 +198,7 @@ scheduling), plus parser, validator, writeback, and docs changes. The L
 is the format change rippling through every layer, not any single hard
 piece. From the taxonomy spec §7.
 
-## 7. Card priority tiers (M–L, after #6)
+## 4. Card priority tiers (M–L, after #3)
 
 `Priority:` field (`core` | `useful` | `nice-to-know`) assigned at
 creation; drives FSRS (Free Spaced Repetition Scheduler) retention tiers
@@ -154,7 +206,7 @@ per deck preset and banded new-card introduction order. Deliberately
 deferred: priority-based suspension and prerequisite (`depends-on`)
 gating. Constraints from the 2026-08-08 research: retention is
 per-preset (= per deck), so per-card tiers require subdeck-per-tier
-(hence after #6); FSRS must first be enabled manually in Anki (D8); the
+(hence after #3); FSRS must first be enabled manually in Anki (D8); the
 only new-card reposition path is a guarded `setSpecificValueOfCard`
 raw-column write.
 
@@ -190,23 +242,17 @@ are out for now — run the harvest as a manual weekly session either way.
 
 ## Open decisions
 
-- **D1** Stage-2 LLM transport: official `anthropic` SDK + API key
-  (recommended; the project's first runtime dependency, billed per call,
-  separate from the Claude subscription) vs `claude -p` subprocess
-  (subscription auth, no dependency, slower, schema enforced only by
-  prompt). Spec §7.
-- **D2** *(decided 2026-08-22)* Stage-1 editor is Q/A only. Category/Deck
-  edits stay on the Decks tab / validator.
-- **D3** *(decided 2026-08-22)* `set_qa` lives in `writeback.py` beside
-  `set_imported` / `set_deck`.
+- **D1** *(decided 2026-08-22)* Stage-2 LLM transport: plain-`urllib`
+  REST calls to Anthropic / OpenAI / Gemini (no SDK dependency), model
+  chosen per call from `[llm].models`, keys from env vars. See item 1.
 - **D4** Chat-capture transport: Drive inbox (A) vs git-repo inbox (B) —
   decide after T1–T7.
 - **D5** Harvest cadence and trigger: manual weekly session vs scheduled
   task — scheduled is doubtful today (approval taps; T5/T6 bugs).
 - **D6** Inbox-merge dedupe rule: exact-question match vs fuzzier —
-  decide at item-5 design time.
+  decide at item-2 design time.
 - **D7** Whether Category / Deck / Added / Imported becomes the enforced
   canonical field order, or order stays free (the parser is
   order-tolerant; today the drift is purely cosmetic).
 - **D8** When to flip the collection from SM-2 to FSRS — a manual,
-  collection-level toggle, not API-reachable; prerequisite for #7.
+  collection-level toggle, not API-reachable; prerequisite for #4.

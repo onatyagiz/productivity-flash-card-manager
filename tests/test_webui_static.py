@@ -217,3 +217,50 @@ def test_run_completion_refreshes_review_list():
     body = re.search(r"async function pollStatus\(\)\s*\{(.*?)\n  \}", JS, re.DOTALL)
     assert body is not None
     assert "refreshReview(" in body.group(1)
+
+
+# ------------------------------------------------- review tab LLM proposals
+
+def test_review_editor_has_propose_elements():
+    assert 'id="review-guidance"' in INDEX, "needs a guidance input"
+    assert 'id="review-model"' in INDEX, "needs a model picker"
+    assert 'id="btn-review-propose"' in INDEX, "needs a Propose button"
+
+
+def test_app_js_calls_the_propose_endpoint():
+    assert "/api/review/propose" in JS
+    assert "review-model" in JS
+    assert "review-guidance" in JS
+
+
+def test_selecting_a_card_clears_the_previous_guidance():
+    body = re.search(r"function selectReviewCard\([^)]*\)\s*\{(.*?)\n  \}",
+                     JS, re.DOTALL)
+    assert body is not None
+    assert 'review-guidance' in body.group(1), \
+        "guidance from the previous card must not leak into the next one"
+
+
+# ---------------------------------------------------- config tab LLM keys
+
+def test_config_panel_has_llm_key_elements():
+    assert 'id="llmkeys"' in INDEX, "needs a keys-file path input"
+    assert 'id="btn-browse-llmkeys"' in INDEX, "needs a Browse button"
+    assert 'id="key-anthropic"' in INDEX
+    assert 'id="key-openai"' in INDEX
+    assert 'id="key-gemini"' in INDEX
+    assert 'id="btn-keys-save"' in INDEX, "needs a Save keys button"
+    assert 'id="btn-llm-test"' in INDEX, "needs a Test connection button"
+
+
+def test_key_inputs_are_password_fields():
+    for pid in ("key-anthropic", "key-openai", "key-gemini"):
+        tag = re.search(rf'<input[^>]*\bid="{pid}"[^>]*>', INDEX)
+        assert tag is not None
+        assert 'type="password"' in tag.group(0), "keys must not echo on screen"
+
+
+def test_app_js_calls_the_llm_key_endpoints():
+    assert "/api/llm/keys" in JS
+    assert "/api/llm/ping" in JS
+    assert 'kind: "env"' in JS

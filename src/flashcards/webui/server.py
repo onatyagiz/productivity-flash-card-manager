@@ -55,12 +55,21 @@ from flashcards.personal_repo import (
     commit_and_push_if_repo,
     pull_if_repo,
 )
+from flashcards.llm import (
+    KEY_ENV,
+    LLMClient,
+    LLMError,
+    key_env,
+    key_status,
+    write_key_file,
+)
 from flashcards.review import (
     ReviewError,
     FLAG_LABELS,
     classify_flag,
     clear_flag,
     fetch_flagged,
+    propose_rewrite,
     rewrite_card,
 )
 from flashcards.sync import run_sync
@@ -181,6 +190,12 @@ def config_to_dict(config: Config) -> dict[str, Any]:
             "level": config.log_level,
             "file": config.log_file,
         },
+        "llm": {
+            "default": config.llm_default,
+            "models": list(config.llm_models),
+            "timeout": config.llm_timeout,
+            "keys_file": config.llm_keys_file,
+        },
     }
 
 
@@ -200,6 +215,13 @@ def config_from_body(body: dict[str, Any], current: Config | None = None) -> Con
         unknown_category=str(body.get("unknown_category", defaults.unknown_category)),
         log_level=str(logging_section.get("level", "INFO")),
         log_file=str(logging_section.get("file", defaults.log_file)),
+        # Only keys_file is form-editable in [llm]; the rest carries through.
+        llm_default=defaults.llm_default,
+        llm_models=list(defaults.llm_models),
+        llm_timeout=defaults.llm_timeout,
+        llm_keys_file=str(
+            (body.get("llm") or {}).get("keys_file", defaults.llm_keys_file)
+        ),
     )
 
 
@@ -354,6 +376,8 @@ def create_server(
                             default = config.log_file or None
                         elif kind == "toml":
                             default = config.taxonomy_file or None
+                        elif kind == "env":
+                            default = config.llm_keys_file or None
                         elif config.source_file:
                             default = config.source_file
                     try:
@@ -672,6 +696,89 @@ def create_server(
                         self._json_error(502, str(e))
                         return
                     self._send(200, {"cleared": True, "card_id": card_id})
+                    return
+
+                if method == "POST" and path == "/api/review/propose":
+                    assert body is not None
+                    question = str(body.get("question") or "")
+                    answer = str(body.get("answer") or "")
+                    guidance = str(body.get("guidance") or "")
+                    if not question.strip():
+                        self._json_error(400, "question is required")
+                        return
+                    config = ctx.load()
+                    spec = str(body.get("model") or config.llm_default)
+                    try:
+                        llm = LLMClient(spec, timeout=config.llm_timeout,
+                                        env=key_env(config.llm_keys_file))
+                    except LLMError as e:
+                        self._json_error(400, str(e))
+                        return
+                    try:
+                        # Read-only: nothing is written until Save rewrite.
+                        proposal = propose_rewrite(
+                            llm, question=question, answer=answer,
+                            guidance=guidance,
+                        )
+                    except (LLMError, ReviewError) as e:
+                        self._json_error(502, str(e))
+                        return
+                    self._send(200, {**proposal, "model": spec})
+                    return
+
+                if method == "GET" and path == "/api/llm/keys":
+                    config = ctx.load()
+                    keys_path = Path(config.llm_keys_file).expanduser()
+                    self._send(200, {
+                        "path": str(keys_path),
+                        "exists": keys_path.is_file(),
+                        "keys": key_status(keys_path),
+                    })
+                    return
+
+                if method == "POST" and path == "/api/llm/keys":
+                    assert body is not None
+                    config = ctx.load()
+                    provided = body.get("keys") or {}
+                    updates = {}
+                    for provider, env_name in KEY_ENV.items():
+                        value = str(provided.get(provider) or "").strip()
+                        if value:
+                            updates[env_name] = value
+                    try:
+                        keys_path = write_key_file(
+                            config.llm_keys_file, updates)
+                    except (LLMError, OSError) as e:
+                        self._json_error(400, str(e))
+                        return
+                    self._send(200, {
+                        "path": str(keys_path),
+                        "exists": keys_path.is_file(),
+                        "keys": key_status(keys_path),
+                    })
+                    return
+
+                if method == "POST" and path == "/api/llm/ping":
+                    assert body is not None
+                    config = ctx.load()
+                    spec = str(body.get("model") or config.llm_default)
+                    try:
+                        llm = LLMClient(spec, timeout=config.llm_timeout,
+                                        env=key_env(config.llm_keys_file))
+                    except LLMError as e:
+                        self._json_error(400, str(e))
+                        return
+                    try:
+                        reply = llm.complete_json(
+                            "You are a connectivity check. Reply with "
+                            'exactly the JSON object {"ok": true} and '
+                            "nothing else.",
+                            "ping",
+                        )
+                    except LLMError as e:
+                        self._json_error(502, str(e))
+                        return
+                    self._send(200, {"model": spec, "reply": reply})
                     return
 
                 if method == "POST" and path == "/api/review/classify":

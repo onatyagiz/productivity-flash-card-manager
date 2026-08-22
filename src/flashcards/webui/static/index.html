@@ -107,6 +107,42 @@
         <span class="field__hint">Empty = stderr only.</span>
       </div>
     </div>
+    <div class="card stack">
+      <div class="card__head"><h2>LLM API keys</h2></div>
+      <div class="field">
+        <label class="field__label" for="llmkeys">Keys file</label>
+        <div class="row">
+          <input class="input input--mono" id="llmkeys" style="flex:1">
+          <button class="btn" id="btn-browse-llmkeys" type="button">Browse…</button>
+        </div>
+        <span class="field__hint" id="llmkeys-hint">Env-style file outside any git repo.
+          Saving keys creates it (chmod 600) if missing. Real environment
+          variables take precedence.</span>
+      </div>
+      <div class="field">
+        <label class="field__label" for="key-anthropic">Anthropic
+          <span class="field__hint" id="key-status-anthropic"></span></label>
+        <input class="input input--mono" id="key-anthropic" type="password"
+               autocomplete="off" placeholder="paste a key to set or replace">
+      </div>
+      <div class="field">
+        <label class="field__label" for="key-openai">OpenAI
+          <span class="field__hint" id="key-status-openai"></span></label>
+        <input class="input input--mono" id="key-openai" type="password"
+               autocomplete="off" placeholder="paste a key to set or replace">
+      </div>
+      <div class="field">
+        <label class="field__label" for="key-gemini">Gemini
+          <span class="field__hint" id="key-status-gemini"></span></label>
+        <input class="input input--mono" id="key-gemini" type="password"
+               autocomplete="off" placeholder="paste a key to set or replace">
+      </div>
+      <div class="row">
+        <button class="btn btn--primary" id="btn-keys-save" type="button">Save keys</button>
+        <button class="btn" id="btn-llm-test" type="button">Test connection</button>
+      </div>
+      <p class="field__hint" id="llm-test-hint" hidden></p>
+    </div>
     <div class="row row--between">
       <button class="btn btn--ghost" id="btn-reset" type="button">Reset to defaults</button>
       <div class="row">
@@ -216,6 +252,15 @@
             <textarea class="input" id="review-a" rows="6"></textarea>
           </div>
           <p class="field__hint" id="review-editor-hint"></p>
+          <div class="field">
+            <label class="field__label" for="review-guidance">Guidance for the LLM (optional)</label>
+            <input class="input" id="review-guidance" placeholder="e.g. expand the acronyms, keep one idea">
+          </div>
+          <div class="row">
+            <select class="select" id="review-model" aria-label="LLM model"></select>
+            <button class="btn" id="btn-review-propose" type="button">Propose rewrite</button>
+          </div>
+          <p class="field__hint" id="review-propose-hint" hidden></p>
           <div class="row">
             <button class="btn btn--primary" id="btn-review-save" type="button">Save rewrite</button>
             <button class="btn" id="btn-review-clear" type="button">Clear flag</button>

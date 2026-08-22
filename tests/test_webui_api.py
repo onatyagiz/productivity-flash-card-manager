@@ -45,6 +45,8 @@ def write_taxonomy(tmp_path: Path, **kwargs) -> Path:
 
 def write_config(tmp_path: Path, **overrides) -> Path:
     overrides.setdefault("log_file", str(tmp_path / "test.log"))
+    # Keep LLM key lookups inside tmp_path, away from the real user file.
+    overrides.setdefault("llm_keys_file", str(tmp_path / "llm-keys.env"))
     if "taxonomy_file" not in overrides:
         overrides["taxonomy_file"] = str(write_taxonomy(tmp_path))
     path = tmp_path / "config.toml"
@@ -184,6 +186,57 @@ def test_put_config_without_taxonomy_key_preserves_it(api):
 
     assert status == 200
     assert load_config(api["config_path"]).taxonomy_file == str(api["taxonomy_path"])
+
+
+def test_get_config_includes_the_llm_section(api):
+    status, body = _request(api["base"], "GET", "/api/config")
+
+    assert status == 200
+    llm = body["config"]["llm"]
+    assert llm["default"] == Config().llm_default
+    assert llm["models"] == Config().llm_models
+    assert llm["timeout"] == Config().llm_timeout
+    assert llm["keys_file"].endswith("llm-keys.env")
+
+
+def test_put_config_updates_the_llm_keys_file(api, tmp_path):
+    status, _ = _request(api["base"], "PUT", "/api/config", {
+        "source_file": str(api["source"]),
+        "anki_connect_url": "http://127.0.0.1:8765",
+        "taxonomy_file": str(api["taxonomy_path"]),
+        "unknown_deck": "error",
+        "logging": {"level": "INFO", "file": str(api["log"])},
+        "llm": {"keys_file": str(tmp_path / "other-keys.env")},
+    })
+
+    assert status == 200
+    loaded = load_config(api["config_path"])
+    assert loaded.llm_keys_file == str(tmp_path / "other-keys.env")
+    # The rest of [llm] is not form-editable and must survive.
+    assert loaded.llm_default == Config().llm_default
+
+
+def test_put_config_without_llm_keys_preserves_them(api):
+    """The config form doesn't edit [llm]; a save must not reset it."""
+    custom = load_config(api["config_path"])
+    custom.llm_default = "gemini:gemini-2.5-flash"
+    custom.llm_models = ["gemini:gemini-2.5-flash"]
+    custom.llm_timeout = 25.0
+    save_config(custom, api["config_path"])
+
+    status, _ = _request(api["base"], "PUT", "/api/config", {
+        "source_file": str(api["source"]),
+        "anki_connect_url": "http://127.0.0.1:8765",
+        "taxonomy_file": str(api["taxonomy_path"]),
+        "unknown_deck": "error",
+        "logging": {"level": "INFO", "file": str(api["log"])},
+    })
+
+    assert status == 200
+    loaded = load_config(api["config_path"])
+    assert loaded.llm_default == "gemini:gemini-2.5-flash"
+    assert loaded.llm_models == ["gemini:gemini-2.5-flash"]
+    assert loaded.llm_timeout == 25.0
 
 
 def test_put_config_rejects_bad_unknown_deck_without_writing(api):
@@ -594,6 +647,74 @@ def test_post_pick_file_log_kind(api, monkeypatch):
     assert body["path"] == "/tmp/flashcards.log"
     assert seen["kind"] == "log"
     assert seen["default_path"] == "/tmp/old.log"
+
+
+def test_post_pick_file_env_kind_defaults_to_keys_file(api, monkeypatch):
+    from flashcards.webui import server as webui_server
+
+    seen = {}
+
+    def fake_pick(kind="markdown", default_path=None):
+        seen["kind"] = kind
+        seen["default"] = default_path
+        return "/tmp/llm-keys.env"
+
+    monkeypatch.setattr(webui_server, "pick_file", fake_pick)
+    status, body = _request(api["base"], "POST", "/api/pick-file", {
+        "kind": "env",
+    })
+    assert status == 200
+    assert body["path"] == "/tmp/llm-keys.env"
+    assert seen["kind"] == "env"
+    assert str(seen["default"]).endswith("llm-keys.env")
+
+
+# ------------------------------------------------------------- llm key file
+
+def test_get_llm_keys_reports_a_missing_file(api):
+    status, body = _request(api["base"], "GET", "/api/llm/keys")
+    assert status == 200
+    assert body["exists"] is False
+    assert body["path"].endswith("llm-keys.env")
+    for provider in ("anthropic", "openai", "gemini"):
+        assert body["keys"][provider] == {"set": False, "hint": ""}
+
+
+def test_post_llm_keys_creates_the_file_and_sets_keys(api):
+    status, body = _request(api["base"], "POST", "/api/llm/keys", {
+        "keys": {"anthropic": "sk-ant-abcd1234"},
+    })
+    assert status == 200
+    assert body["exists"] is True
+    assert body["keys"]["anthropic"]["set"] is True
+    assert body["keys"]["anthropic"]["hint"].endswith("1234")
+    assert "sk-ant-abcd1234" not in json.dumps(body)
+    assert body["keys"]["openai"]["set"] is False
+
+    keys_path = Path(body["path"])
+    assert (keys_path.stat().st_mode & 0o777) == 0o600
+    text = keys_path.read_text(encoding="utf-8")
+    assert 'export ANTHROPIC_API_KEY="sk-ant-abcd1234"' in text
+    assert "OPENAI_API_KEY" in text, "template lines for the other providers"
+
+
+def test_post_llm_keys_blank_values_leave_keys_unchanged(api):
+    _request(api["base"], "POST", "/api/llm/keys", {
+        "keys": {"anthropic": "sk-keep-me"},
+    })
+    status, body = _request(api["base"], "POST", "/api/llm/keys", {
+        "keys": {"anthropic": "", "openai": "sk-new"},
+    })
+    assert status == 200
+    assert body["keys"]["anthropic"]["set"] is True
+    assert body["keys"]["openai"]["set"] is True
+
+
+def test_post_llm_keys_with_no_keys_just_creates_the_template(api):
+    status, body = _request(api["base"], "POST", "/api/llm/keys", {"keys": {}})
+    assert status == 200
+    assert body["exists"] is True
+    assert all(not v["set"] for v in body["keys"].values())
 
 
 def test_post_pick_file_toml_kind_defaults_to_taxonomy(api, monkeypatch):

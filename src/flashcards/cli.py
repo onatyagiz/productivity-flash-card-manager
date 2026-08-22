@@ -28,6 +28,7 @@ from .deck_migration import (
     plan_migration,
     run_migration,
 )
+from .llm import LLMClient, LLMError, key_env
 from .logging_setup import logger, setup_logging
 from .parser import parse_file
 from .reformat import run_reformat
@@ -154,6 +155,13 @@ def build_parser() -> argparse.ArgumentParser:
                       help="port to bind (default: ephemeral)")
     p_ui.add_argument("--no-browser", action="store_true",
                       help="print the URL but do not open a browser")
+
+    p_ping = sub.add_parser("llm-ping", parents=[common],
+                            help="send a trivial prompt to an LLM provider "
+                                 "to verify the API key")
+    p_ping.add_argument("--model",
+                        help="provider:model (default: [llm].default "
+                             "from config)")
 
     return parser
 
@@ -324,6 +332,19 @@ def cmd_logs(args, config: Config) -> int:
     return 0
 
 
+def cmd_llm_ping(args, config: Config) -> int:
+    spec = args.model or config.llm_default
+    client = LLMClient(spec, timeout=config.llm_timeout,
+                       env=key_env(config.llm_keys_file))
+    reply = client.complete_json(
+        "You are a connectivity check. Reply with exactly the JSON object "
+        '{"ok": true} and nothing else.',
+        "ping",
+    )
+    print(f"{spec} replied: {reply}")
+    return 0
+
+
 def _is_config_init(args) -> bool:
     """`config init` must run when the config file does not exist yet."""
     return (getattr(args, "command", None) == "config"
@@ -354,6 +375,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_decks(args, config)
         if args.command == "logs":
             return cmd_logs(args, config)
+        if args.command == "llm-ping":
+            return cmd_llm_ping(args, config)
         if args.command == "ui":
             from .webui.server import serve
             return serve(
@@ -398,7 +421,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
     except (ConfigError, SettingsError, CardFormatError, TaxonomyError,
-            PersonalRepoError, MigrationError) as e:
+            PersonalRepoError, MigrationError, LLMError) as e:
         # Something the user can fix: a bad path, key, value, or deck name.
         logger.error("%s", e)
         return 2

@@ -42,9 +42,55 @@ unknown_category = "error"   # or "warn"
 [logging]
 level = "INFO"
 file = ""                # optional log file path
+
+[llm]                    # Review-tab proposals; see "LLM API keys" below
+default = "anthropic:claude-haiku-4-5"
+models = [
+  "anthropic:claude-haiku-4-5",         # fast default
+  "anthropic:claude-opus-4-8",          # strongest Claude
+  "openai:gpt-5-mini",
+  "gemini:gemini-2.5-flash",
+  "gemini:gemini-3.1-pro-preview",      # strong reasoning — mathematics cards
+]
+timeout = 60
+keys_file = "~/.config/flashcards/llm-keys.env"
 ```
 
 The source file is resolved in this order: `--file` flag → `source_file` in config → `FLASHCARDS_SOURCE` env var.
+
+## LLM API keys
+
+The Review tab's "Propose rewrite" button and `flashcards llm-ping` call an
+LLM provider (Anthropic, OpenAI, or Gemini — pick per call from
+`[llm].models`). Keys are looked up in two places, in this order:
+
+1. Environment variables: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
+   `GEMINI_API_KEY` (these always win when set).
+2. The keys file (`[llm].keys_file`, default
+   `~/.config/flashcards/llm-keys.env`) — an env-style file, `chmod 600`,
+   deliberately **outside every git repo**:
+
+```bash
+# ~/.config/flashcards/llm-keys.env
+export ANTHROPIC_API_KEY="sk-ant-..."
+export OPENAI_API_KEY=""
+export GEMINI_API_KEY=""
+```
+
+Easiest setup: open the UI → Config tab → **LLM API keys** card. Paste a key
+into the provider field and hit **Save keys** — the file is created with the
+template and `chmod 600` if it doesn't exist yet. Saved keys show only their
+last four characters. **Test connection** sends a trivial prompt to the
+default model. The Browse… button relocates the keys file; the path is part
+of the normal config save.
+
+From the terminal, `flashcards llm-ping` (optionally
+`--model gemini:gemini-2.5-flash`) verifies a key end to end. Because the
+file is sourceable, `source ~/.config/flashcards/llm-keys.env` also works in
+an interactive shell.
+
+Never put keys in `config.toml`, the project repo, or `~/.claude/personal`
+(that directory auto-commits and pushes).
 
 ## The taxonomy
 

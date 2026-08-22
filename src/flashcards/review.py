@@ -147,6 +147,40 @@ def rewrite_card(
                          question=question), lines
 
 
+PROPOSE_SYSTEM = """\
+You improve spaced-repetition flashcards (Anki, Basic model). Rewrite the
+card you are given, keeping its meaning. Follow every rule:
+- The card must be understandable on its own, months later, with no outside
+  context.
+- Write the expanded form of every acronym alongside the abbreviation, e.g.
+  "Pull Request (PR)", in both question and answer.
+- If understanding the question requires background knowledge the reader may
+  lack, start the question with a reminder in parentheses of at most one
+  short sentence that does not give away the answer.
+- One idea per card; answer in 1-3 short sentences, plain language.
+- Plain text only: no Markdown styling, no code fences, no HTML.
+Reply with exactly one JSON object: {"question": "...", "answer": "..."}"""
+
+
+def propose_rewrite(llm, *, question: str, answer: str,
+                    guidance: str = "") -> dict:
+    """Ask the LLM for an improved Q/A. Read-only — the caller decides
+    whether to apply it via rewrite_card."""
+    user = (
+        f"Current question: {question}\n"
+        f"Current answer: {answer}\n"
+        f"User guidance: {guidance.strip() or 'none'}"
+    )
+    reply = llm.complete_json(PROPOSE_SYSTEM, user)
+    new_question = str(reply.get("question") or "").strip()
+    new_answer = str(reply.get("answer") or "").strip()
+    if not new_question or not new_answer:
+        raise ReviewError(
+            "The LLM proposal was missing the question or answer — try again."
+        )
+    return {"question": new_question, "answer": new_answer}
+
+
 def classify_flag(client: AnkiClient, card_id: int, flag: int) -> None:
     """Set the Anki flag to a triage class (1 split / 2 prereq / 3 rewrite)."""
     if flag not in CLASSIFY_FLAGS:

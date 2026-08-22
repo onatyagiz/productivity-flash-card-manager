@@ -12,6 +12,7 @@ from flashcards.review import (
     clear_flag,
     fetch_flagged,
     list_flagged,
+    propose_rewrite,
     rewrite_card,
 )
 from conftest import FakeAnkiClient
@@ -184,3 +185,58 @@ def test_classify_flag_sets_triage_color():
     assert client.field_updates == []
     with pytest.raises(ReviewError, match="flag must be"):
         classify_flag(client, 2, 4)
+
+
+# ---------------------------------------------------- propose_rewrite (LLM)
+
+class FakeLLM:
+    """Stands in for llm.LLMClient; records prompts, returns a canned reply."""
+
+    def __init__(self, reply: dict | None = None):
+        self.reply = reply if reply is not None else {
+            "question": "New Q?", "answer": "New A."}
+        self.calls: list[tuple[str, str]] = []
+
+    def complete_json(self, system: str, user: str) -> dict:
+        self.calls.append((system, user))
+        return dict(self.reply)
+
+
+def test_propose_rewrite_prompts_with_card_guidance_and_rules():
+    llm = FakeLLM()
+    out = propose_rewrite(llm, question="What is a PR?",
+                          answer="A merge request.",
+                          guidance="expand the acronym")
+    assert out == {"question": "New Q?", "answer": "New A."}
+
+    system, user = llm.calls[0]
+    # The card-quality contract must ride along in the system prompt.
+    assert "JSON" in system
+    assert "acronym" in system.lower()
+    assert "on its own" in system.lower()
+    assert "plain text" in system.lower()
+    assert "What is a PR?" in user
+    assert "A merge request." in user
+    assert "expand the acronym" in user
+
+
+def test_propose_rewrite_defaults_guidance_to_none():
+    llm = FakeLLM()
+    propose_rewrite(llm, question="q", answer="a")
+    _, user = llm.calls[0]
+    assert "none" in user
+
+
+def test_propose_rewrite_strips_whitespace():
+    llm = FakeLLM(reply={"question": "  Q?  ", "answer": "\nA.\n"})
+    assert propose_rewrite(llm, question="q", answer="a") == {
+        "question": "Q?", "answer": "A."}
+
+
+def test_propose_rewrite_rejects_a_reply_missing_fields():
+    with pytest.raises(ReviewError, match="question"):
+        propose_rewrite(FakeLLM(reply={"answer": "only"}),
+                        question="q", answer="a")
+    with pytest.raises(ReviewError, match="question"):
+        propose_rewrite(FakeLLM(reply={"question": "", "answer": "x"}),
+                        question="q", answer="a")

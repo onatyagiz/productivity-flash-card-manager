@@ -54,6 +54,9 @@
         level: $("#lvl").value,
         file: $("#lf").value.trim(),
       },
+      llm: {
+        keys_file: $("#llmkeys").value.trim(),
+      },
     };
   }
 
@@ -65,6 +68,7 @@
     $("#unkcat").value = cfg.unknown_category || "error";
     $("#lvl").value = (cfg.logging && cfg.logging.level) || "INFO";
     $("#lf").value = (cfg.logging && cfg.logging.file) || "";
+    $("#llmkeys").value = (cfg.llm && cfg.llm.keys_file) || "";
     $("#runbar-path").textContent = cfg.source_file || "(no source file)";
     state.dirty = false;
     updateSaveButton();
@@ -118,6 +122,8 @@
     state.saved = data.config;
     $("#config-path-label").textContent = `Config: ${data.path}`;
     fillForm(data.config);
+    fillReviewModels(data.config.llm || {});
+    await refreshLlmKeys();
     await refreshDecks();
     await refreshCategories();
     await refreshMigrate();
@@ -465,10 +471,12 @@
     state.reviewOldFront = card.question;
     $("#review-q").value = card.question;
     $("#review-a").value = card.answer;
+    $("#review-guidance").value = "";
     $("#review-editor").hidden = false;
     $("#review-editor-hint").textContent = card.in_markdown
       ? ""
       : "Anki-only — save writes Anki, not Markdown.";
+    $("#review-propose-hint").hidden = true;
     renderReviewList();
   }
 
@@ -486,6 +494,110 @@
       renderReviewList();
     } catch (e) {
       showBanner("err", "Could not classify card", e.message);
+    }
+  }
+
+  function renderKeyStatus(payload) {
+    for (const provider of ["anthropic", "openai", "gemini"]) {
+      const info = (payload.keys || {})[provider] || {};
+      const span = $(`#key-status-${provider}`);
+      span.textContent = info.set ? `set (${info.hint})` : "not set";
+    }
+    $("#llmkeys-hint").textContent = payload.exists
+      ? `Keys file: ${payload.path} (chmod 600). Real environment variables take precedence.`
+      : `No file at ${payload.path} yet — Save keys creates it (chmod 600).`;
+  }
+
+  async function refreshLlmKeys() {
+    try {
+      renderKeyStatus(await api("GET", "/api/llm/keys"));
+    } catch (e) {
+      $("#llmkeys-hint").textContent = e.message;
+    }
+  }
+
+  async function saveLlmKeys() {
+    const btn = $("#btn-keys-save");
+    btn.disabled = true;
+    try {
+      const payload = await api("POST", "/api/llm/keys", {
+        keys: {
+          anthropic: $("#key-anthropic").value.trim(),
+          openai: $("#key-openai").value.trim(),
+          gemini: $("#key-gemini").value.trim(),
+        },
+      });
+      for (const id of ["key-anthropic", "key-openai", "key-gemini"]) {
+        $(`#${id}`).value = "";
+      }
+      renderKeyStatus(payload);
+      showBanner("ok", "LLM keys saved", payload.path);
+    } catch (e) {
+      showBanner("err", "Could not save keys", e.message);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function testLlmConnection() {
+    const btn = $("#btn-llm-test");
+    const hint = $("#llm-test-hint");
+    btn.disabled = true;
+    btn.textContent = "Testing…";
+    hint.hidden = true;
+    try {
+      const model = (state.saved && state.saved.llm && state.saved.llm.default) || "";
+      const data = await api("POST", "/api/llm/ping", model ? { model } : {});
+      hint.textContent = `${data.model} replied: ${JSON.stringify(data.reply)}`;
+      hint.hidden = false;
+    } catch (e) {
+      hint.textContent = e.message;
+      hint.hidden = false;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Test connection";
+    }
+  }
+
+  function fillReviewModels(llm) {
+    const sel = $("#review-model");
+    sel.innerHTML = "";
+    const models = llm.models && llm.models.length ? llm.models : [llm.default];
+    for (const spec of models) {
+      if (!spec) continue;
+      const opt = document.createElement("option");
+      opt.value = spec;
+      opt.textContent = spec;
+      if (spec === llm.default) opt.selected = true;
+      sel.appendChild(opt);
+    }
+  }
+
+  async function proposeReviewRewrite() {
+    const card = state.reviewCards.find((c) => c.card_id === state.reviewSelectedId);
+    if (!card) return;
+    const btn = $("#btn-review-propose");
+    const hint = $("#review-propose-hint");
+    btn.disabled = true;
+    btn.textContent = "Proposing…";
+    hint.hidden = true;
+    try {
+      const proposal = await api("POST", "/api/review/propose", {
+        question: $("#review-q").value,
+        answer: $("#review-a").value,
+        guidance: $("#review-guidance").value,
+        model: $("#review-model").value,
+      });
+      $("#review-q").value = proposal.question;
+      $("#review-a").value = proposal.answer;
+      hint.textContent = `Proposal from ${proposal.model} — edit freely, then Save rewrite.`;
+      hint.hidden = false;
+    } catch (e) {
+      hint.textContent = e.message;
+      hint.hidden = false;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Propose rewrite";
     }
   }
 
@@ -622,7 +734,7 @@
       tab.addEventListener("click", () => switchTab(tab.dataset.tab));
     });
 
-    ["src", "url", "tax", "unk", "unkcat", "lvl", "lf"].forEach((id) => {
+    ["src", "url", "tax", "unk", "unkcat", "lvl", "lf", "llmkeys"].forEach((id) => {
       $(`#${id}`).addEventListener("input", markDirty);
       $(`#${id}`).addEventListener("change", markDirty);
     });
@@ -661,6 +773,17 @@
         input: $("#tax"),
       });
     });
+
+    $("#btn-browse-llmkeys").addEventListener("click", async () => {
+      await browsePath({
+        button: $("#btn-browse-llmkeys"),
+        kind: "env",
+        input: $("#llmkeys"),
+      });
+    });
+
+    $("#btn-keys-save").addEventListener("click", () => saveLlmKeys());
+    $("#btn-llm-test").addEventListener("click", () => testLlmConnection());
 
     async function browsePath({ button, kind, input, onPicked }) {
       button.disabled = true;
@@ -736,6 +859,7 @@
     });
     $("#btn-review-save").addEventListener("click", () => saveReviewRewrite());
     $("#btn-review-clear").addEventListener("click", () => clearReviewFlag());
+    $("#btn-review-propose").addEventListener("click", () => proposeReviewRewrite());
 
     $("#cat-add-form").addEventListener("submit", async (ev) => {
       ev.preventDefault();
