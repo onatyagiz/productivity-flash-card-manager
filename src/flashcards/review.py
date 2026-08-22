@@ -11,7 +11,7 @@ from pathlib import Path
 from .anki import AnkiClient
 from .deck_migration import QUEUE_LABELS
 from .models import Card
-from .writeback import set_qa, write_file_atomic
+from .writeback import append_cards, delete_block, set_qa, write_file_atomic
 
 FLAG_QUERY = "-flag:0"
 
@@ -38,6 +38,7 @@ class FlaggedCard:
     deck: str
     queue: int
     in_markdown: bool
+    category: str = ""
 
     @property
     def queue_label(self) -> str:
@@ -59,6 +60,7 @@ class FlaggedCard:
             "queue": self.queue,
             "queue_label": self.queue_label,
             "in_markdown": self.in_markdown,
+            "category": self.category,
         }
 
 
@@ -93,6 +95,7 @@ def list_flagged(md_cards: list[Card], anki_infos: list[dict]) -> list[FlaggedCa
             deck=str(info.get("deckName") or (md.deck if md else "")),
             queue=int(info.get("queue") or 0),
             in_markdown=md is not None,
+            category=md.category if md is not None else "",
         ))
     return rows
 
@@ -179,6 +182,143 @@ def propose_rewrite(llm, *, question: str, answer: str,
             "The LLM proposal was missing the question or answer — try again."
         )
     return {"question": new_question, "answer": new_answer}
+
+
+_CARD_RULES = """\
+Every card must follow these rules:
+- Understandable on its own, months later, with no outside context.
+- Write the expanded form of every acronym alongside the abbreviation, e.g.
+  "Pull Request (PR)", in both question and answer.
+- If understanding the question requires background knowledge the reader may
+  lack, start the question with a reminder in parentheses of at most one
+  short sentence that does not give away the answer.
+- One idea per card; answer in 1-3 short sentences, plain language.
+- Plain text only: no Markdown styling, no code fences, no HTML."""
+
+PROPOSE_PREREQ_SYSTEM = f"""\
+You author spaced-repetition flashcards (Anki, Basic model). The user did
+not understand the card they give you because it assumes background
+knowledge they lack. Write 1-4 NEW prerequisite cards that teach exactly
+that missing background, from fundamental to specific. Do not restate or
+rewrite the original card.
+{_CARD_RULES}
+Reply with exactly one JSON object:
+{{"cards": [{{"question": "...", "answer": "..."}}, ...]}}"""
+
+PROPOSE_SPLIT_SYSTEM = f"""\
+You author spaced-repetition flashcards (Anki, Basic model). The card the
+user gives you is too dense — it packs several ideas into one card. Split
+it into 2-4 NEW cards that together cover everything the original taught,
+each carrying exactly one idea.
+{_CARD_RULES}
+Reply with exactly one JSON object:
+{{"cards": [{{"question": "...", "answer": "..."}}, ...]}}"""
+
+PROPOSE_KIND_SYSTEMS = {
+    "prereq": PROPOSE_PREREQ_SYSTEM,
+    "split": PROPOSE_SPLIT_SYSTEM,
+}
+
+
+def propose_cards(llm, *, kind: str, question: str, answer: str,
+                  guidance: str = "") -> list[dict]:
+    """Ask the LLM for new-card drafts (prereq or split). Read-only."""
+    system = PROPOSE_KIND_SYSTEMS.get(kind)
+    if system is None:
+        raise ReviewError(
+            f"kind must be 'prereq' or 'split' for card drafts; got {kind!r}."
+        )
+    user = (
+        f"Current question: {question}\n"
+        f"Current answer: {answer}\n"
+        f"User guidance: {guidance.strip() or 'none'}"
+    )
+    reply = llm.complete_json(system, user)
+    raw = reply.get("cards")
+    if not isinstance(raw, list) or not raw:
+        raise ReviewError("The LLM reply had no cards — try again.")
+
+    cards: list[dict] = []
+    for entry in raw:
+        entry = entry if isinstance(entry, dict) else {}
+        q = str(entry.get("question") or "").strip()
+        a = str(entry.get("answer") or "").strip()
+        if not q or not a:
+            raise ReviewError(
+                "An LLM draft was missing its question or answer — try again."
+            )
+        cards.append({"question": q, "answer": a})
+
+    if kind == "split" and len(cards) < 2:
+        raise ReviewError("A split needs at least 2 cards — try again.")
+    return cards
+
+
+def _validate_drafts(cards: list[dict]) -> None:
+    if not cards:
+        raise ReviewError("Need at least one card to accept.")
+    for card in cards:
+        for key in ("question", "answer", "category", "deck"):
+            if not str(card.get(key) or "").strip():
+                raise ReviewError(f"A draft card is missing its {key}.")
+
+
+def accept_prereqs(
+    lines: list[str],
+    client: AnkiClient,
+    path: Path,
+    *,
+    card_id: int,
+    cards: list[dict],
+    added: str,
+) -> tuple[int, list[str]]:
+    """Append draft cards as pending blocks and clear the original's flag.
+
+    The original card stays; the normal sync imports the new blocks later.
+    """
+    _validate_drafts(cards)
+    lines = append_cards(lines, cards, added=added)
+    write_file_atomic(path, lines)
+    client.set_card_flag(int(card_id), 0)
+    return len(cards), lines
+
+
+@dataclass
+class SplitResult:
+    note_id: int
+    in_markdown: bool
+    count: int
+
+
+def accept_split(
+    md_cards: list[Card],
+    lines: list[str],
+    client: AnkiClient,
+    path: Path,
+    *,
+    card_id: int,
+    old_front: str,
+    cards: list[dict],
+    added: str,
+) -> tuple[SplitResult, list[str]]:
+    """Replace the original card with the drafts, then delete its Anki note.
+
+    Order: resolve the note id first, one atomic Markdown write (remove the
+    original block when matched, append replacements), and the irreversible
+    Anki delete strictly last.
+    """
+    _validate_drafts(cards)
+    note_id = _resolve_note_id(client, old_front)
+    md_card = next((c for c in md_cards if c.question == old_front), None)
+    in_markdown = md_card is not None
+    if md_card is not None:
+        lines = delete_block(lines, md_card)
+    lines = append_cards(lines, cards, added=added)
+    write_file_atomic(path, lines)
+
+    client.delete_notes([note_id])
+    return SplitResult(note_id=note_id, in_markdown=in_markdown,
+                       count=len(cards)), lines
 
 
 def classify_flag(client: AnkiClient, card_id: int, flag: int) -> None:

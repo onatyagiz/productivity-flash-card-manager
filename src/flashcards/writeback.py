@@ -96,6 +96,61 @@ def set_qa(lines: list[str], card: Card, question: str, answer: str) -> list[str
     return lines[:start] + [q_line] + a_lines + lines[tail_start:]
 
 
+def append_cards(lines: list[str], cards: list[dict], *, added: str) -> list[str]:
+    """Append new cards as canonical pending blocks at the end of the file.
+
+    Each card dict needs non-empty question / answer / category / deck.
+    Blocks get ``Added: <added>`` and an empty ``Imported:`` line, separated
+    by single blank lines, so the next sync imports them.
+    """
+    if not cards:
+        raise ValueError("need at least one card to append")
+    for card in cards:
+        for key in ("question", "answer", "category", "deck"):
+            if not str(card.get(key) or "").strip():
+                raise ValueError(f"card is missing its {key}")
+
+    new_lines = list(lines)
+    if new_lines and not new_lines[-1].endswith("\n"):
+        new_lines[-1] += "\n"
+
+    for card in cards:
+        answer_parts = [p.strip() for p in str(card["answer"]).splitlines()
+                        if p.strip()]
+        block = [f"**Q:** {str(card['question']).strip()}\n",
+                 f"**A:** {answer_parts[0]}\n"]
+        block.extend(f"{part}\n" for part in answer_parts[1:])
+        block.extend([
+            f"* **Category:** {str(card['category']).strip()}\n",
+            f"* **Deck:** {str(card['deck']).strip()}\n",
+            f"* **Added:** {added}\n",
+            "* **Imported:**\n",
+        ])
+        if new_lines and new_lines[-1].strip():
+            new_lines.append("\n")
+        new_lines.extend(block)
+
+    return new_lines
+
+
+def delete_block(lines: list[str], card: Card) -> list[str]:
+    """Remove the card's block, leaving single blank-line separators.
+
+    The blank line that separated the block from a neighbour is dropped so
+    no double blanks (or trailing blanks) are left behind.
+    """
+    start, end = card.block_start, card.block_end
+    new_lines = lines[:start] + lines[end:]
+
+    def is_blank(i: int) -> bool:
+        return 0 <= i < len(new_lines) and not new_lines[i].strip()
+
+    if is_blank(start - 1) and (start >= len(new_lines) or is_blank(start)):
+        del new_lines[start - 1]
+
+    return new_lines
+
+
 def write_file_atomic(path: Path, lines: list[str]) -> None:
     """Write lines to path atomically (temp file in same dir + os.replace)."""
     fd, tmp_path = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")

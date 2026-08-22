@@ -60,23 +60,50 @@ parked until card volume makes them worth it.
 Stage 1 (filters, classify, manual rewrite) and stage-2 M1+M2 (LLM
 provider layer, rewrite proposals) are live — see "Shipped so far".
 Spec: `docs/superpowers/specs/2026-08-12-flagged-card-review-design.md`.
-What's left is LLM-drafted *new* cards:
+What's left is LLM-drafted *new* cards. Detailed plan (2026-08-22, built
+on branch `review-prereq-split`):
 
-- **M3 — Prereq drafts.** Propose kind `prereq` returns N new-card
-  drafts (Q/A + Category/Deck); a drafts panel renders them editable;
-  accept appends them as pending blocks to the source Markdown (new
-  `writeback.append_cards`) and clears the original's flag; the normal
-  sync imports them with its usual dedupe and taxonomy gating.
-- **M4 — Split drafts + delete.** Same drafts panel for kind `split`;
-  accept appends the replacement cards, removes the original Markdown
-  block (new `writeback.delete_block`), then `deleteNotes` the original
-  — the pipeline's first delete path, behind an explicit confirm step.
+**Proposals.** `POST /api/review/propose` gains a `kind` field
+(`rewrite` default | `prereq` | `split`), and the Propose button's
+label/behaviour follows the selected card's classification. For
+prereq/split the LLM returns `{"cards": [{"question", "answer"}, …]}`
+— at least 1 card for prereq, at least 2 for split — via kind-specific
+system prompts that embed the same card-quality contract as rewrite.
+Category and Deck are **not** LLM-chosen: drafts inherit the original
+card's values (blank for Anki-only orphans) and stay editable.
 
-Both keep the established write ordering (Markdown first, then Anki;
-the M4 delete strictly last, after the Markdown write succeeds), and
-both reuse M1's provider layer unchanged. M3 ships before M4: it is
-append-only, while M4 carries the delete risk. Tests first; user-test
-after each milestone.
+**Drafts panel.** Proposing prereq/split fills an editable panel under
+the editor: per draft, Q/A textareas, a category input, an
+approved-deck select, and a remove button; plus "Add card". Accept
+stays disabled until every draft has a non-empty question, answer,
+category, and deck. Cancel discards; selecting another card resets.
+
+**Accept paths** — both behind the run busy-lock, with pull-before and
+commit-after like the rewrite endpoint:
+
+- **M3 — `POST /api/review/accept-prereqs`** `{card_id, cards}`:
+  `writeback.append_cards` appends canonical pending blocks (Q / A /
+  Category / Deck / Added = today / empty Imported) in one atomic
+  write, then the original card's flag is cleared. The original card
+  stays. The normal sync later imports the pending blocks with its
+  usual dedupe and taxonomy gating.
+- **M4 — `POST /api/review/accept-split`** `{card_id, old_front,
+  cards}`: resolve the Anki note id from `old_front` *before* touching
+  anything; one atomic Markdown write removes the original block
+  (`writeback.delete_block`) and appends the replacements; then — and
+  strictly last — `AnkiClient.delete_notes`, the pipeline's first
+  delete path, behind an explicit confirm dialog in the UI. Anki-only
+  orphans skip the Markdown deletion but still get replacements
+  appended and the note deleted.
+
+**New machinery.** `writeback.append_cards` / `delete_block` (blank-line
+hygiene: single separators, no double blanks after a deletion);
+`AnkiClient.delete_notes` (+ FakeAnkiClient support);
+`review.propose_cards` / `accept_prereqs` / `accept_split`;
+`FlaggedCard` gains `category` so drafts can inherit it.
+
+Order: M3 ships and is user-tested before M4 — M3 is append-only, M4
+carries the delete risk. Tests first throughout.
 
 ## 2. Chat capture from claude.ai — the "Cowork job" (M code + unknowns)
 

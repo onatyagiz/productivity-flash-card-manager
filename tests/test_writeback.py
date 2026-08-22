@@ -3,7 +3,14 @@ from __future__ import annotations
 import pytest
 
 from flashcards.parser import parse_file, parse_lines
-from flashcards.writeback import set_deck, set_imported, set_qa, write_file_atomic
+from flashcards.writeback import (
+    append_cards,
+    delete_block,
+    set_deck,
+    set_imported,
+    set_qa,
+    write_file_atomic,
+)
 
 
 def test_sets_date_on_empty_imported(valid_md):
@@ -212,3 +219,114 @@ def test_set_qa_errors_when_answer_line_missing():
     assert cards  # parser still yields a card
     with pytest.raises(ValueError, match=r"\*\*A:\*\*"):
         set_qa(lines, cards[0], "no answer line", "now there is one")
+
+
+# --------------------------------------------------------------- append_cards
+
+NEW_CARDS = [
+    {"question": "What is a prerequisite?", "answer": "Background needed first.",
+     "category": "Git", "deck": "Software Engineering"},
+    {"question": "What is a commit?", "answer": "A snapshot of the repo.",
+     "category": "Git", "deck": "Software Engineering"},
+]
+
+
+def test_append_cards_writes_canonical_pending_blocks(valid_md):
+    _, _, lines = parse_file(valid_md)
+    new_lines = append_cards(lines, NEW_CARDS, added="2026-08-22")
+    text = "".join(new_lines)
+    assert (
+        "**Q:** What is a prerequisite?\n"
+        "**A:** Background needed first.\n"
+        "* **Category:** Git\n"
+        "* **Deck:** Software Engineering\n"
+        "* **Added:** 2026-08-22\n"
+        "* **Imported:**\n"
+    ) in text
+    cards2, issues = parse_lines(new_lines)
+    assert issues == []
+    assert [c.question for c in cards2[-2:]] == [
+        "What is a prerequisite?", "What is a commit?"]
+    # New blocks are pending: no Imported date.
+    assert all(not c.imported for c in cards2[-2:])
+
+
+def test_append_cards_keeps_existing_content_intact(valid_md):
+    cards, _, lines = parse_file(valid_md)
+    new_lines = append_cards(lines, NEW_CARDS, added="2026-08-22")
+    assert new_lines[:len(lines)] == lines
+    cards2, _ = parse_lines(new_lines)
+    assert len(cards2) == len(cards) + 2
+
+
+def test_append_cards_separates_blocks_with_single_blank_lines(valid_md):
+    _, _, lines = parse_file(valid_md)
+    new_lines = append_cards(lines, NEW_CARDS, added="2026-08-22")
+    assert "\n\n\n" not in "".join(new_lines), "no double blank lines"
+    assert "".join(new_lines).endswith("* **Imported:**\n")
+
+
+def test_append_cards_handles_a_multiline_answer(valid_md):
+    _, _, lines = parse_file(valid_md)
+    new_lines = append_cards(lines, [{
+        "question": "Two liner?",
+        "answer": "First sentence.\nSecond sentence.",
+        "category": "Git", "deck": "Software Engineering",
+    }], added="2026-08-22")
+    cards2, issues = parse_lines(new_lines)
+    assert issues == []
+    assert cards2[-1].answer == "First sentence. Second sentence."
+
+
+def test_append_cards_rejects_incomplete_cards(valid_md):
+    _, _, lines = parse_file(valid_md)
+    for missing in ("question", "answer", "category", "deck"):
+        bad = dict(NEW_CARDS[0])
+        bad[missing] = "  "
+        with pytest.raises(ValueError, match=missing):
+            append_cards(lines, [bad], added="2026-08-22")
+    with pytest.raises(ValueError, match="at least one"):
+        append_cards(lines, [], added="2026-08-22")
+
+
+# --------------------------------------------------------------- delete_block
+
+def test_delete_block_removes_a_middle_card(valid_md):
+    cards, _, lines = parse_file(valid_md)
+    new_lines = delete_block(lines, cards[1])
+    cards2, issues = parse_lines(new_lines)
+    assert issues == []
+    assert [c.question for c in cards2] == [
+        cards[0].question, cards[2].question]
+    assert "\n\n\n" not in "".join(new_lines), "no double blank left behind"
+
+
+def test_delete_block_removes_the_first_card(valid_md):
+    cards, _, lines = parse_file(valid_md)
+    new_lines = delete_block(lines, cards[0])
+    cards2, issues = parse_lines(new_lines)
+    assert issues == []
+    assert [c.question for c in cards2] == [
+        cards[1].question, cards[2].question]
+    assert "".join(new_lines).startswith("# Concepts — flashcards\n")
+    assert "\n\n\n" not in "".join(new_lines)
+
+
+def test_delete_block_removes_the_last_card(valid_md):
+    cards, _, lines = parse_file(valid_md)
+    new_lines = delete_block(lines, cards[-1])
+    cards2, issues = parse_lines(new_lines)
+    assert issues == []
+    assert [c.question for c in cards2] == [
+        cards[0].question, cards[1].question]
+    text = "".join(new_lines)
+    assert not text.endswith("\n\n"), "no trailing blank line left behind"
+
+
+def test_delete_then_append_round_trip_stays_parseable(valid_md):
+    cards, _, lines = parse_file(valid_md)
+    new_lines = delete_block(lines, cards[1])
+    new_lines = append_cards(new_lines, NEW_CARDS, added="2026-08-22")
+    cards2, issues = parse_lines(new_lines)
+    assert issues == []
+    assert len(cards2) == len(cards) - 1 + 2

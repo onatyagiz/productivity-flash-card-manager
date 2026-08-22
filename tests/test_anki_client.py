@@ -64,6 +64,15 @@ def test_update_note_fields_keeps_id_numeric():
     assert isinstance(client.calls[0][1]["note"]["id"], int)
 
 
+def test_delete_notes_sends_numeric_ids():
+    client = RecordingClient()
+    client.delete_notes([1514547547030, 1514547547031])
+    assert client.calls == [
+        ("deleteNotes", {"notes": [1514547547030, 1514547547031]}),
+    ]
+    assert all(isinstance(i, int) for i in client.calls[0][1]["notes"])
+
+
 def test_set_card_flag_sends_numeric_card_and_value():
     client = RecordingClient()
     client.set_card_flag(1498938915662, 0)
@@ -160,6 +169,16 @@ def test_fake_change_deck_moves_and_records():
     assert "AI/ML" in client.deck_names()
 
 
+def test_fake_delete_notes_removes_cards_and_records():
+    client = fake_with_cards()
+    client.delete_notes([1])
+    assert client.note_deletions == [[1]]
+    assert client.cards_info([1]) == []
+    assert client.find_duplicate("What is a branch?") == []
+    # Other notes untouched.
+    assert client.cards_info([2])[0]["fields"]["Front"]["value"] == "What is Docker?"
+
+
 def test_fake_unreachable_raises_everywhere():
     client = FakeAnkiClient(unreachable=True)
     with pytest.raises(AnkiConnectError):
@@ -172,3 +191,5 @@ def test_fake_unreachable_raises_everywhere():
         client.update_note_fields(1, "q", "a")
     with pytest.raises(AnkiConnectError):
         client.set_card_flag(1, 0)
+    with pytest.raises(AnkiConnectError):
+        client.delete_notes([1])

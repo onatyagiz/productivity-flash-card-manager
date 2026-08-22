@@ -11,6 +11,7 @@ import logging
 import threading
 import webbrowser
 from dataclasses import dataclass, field
+from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -66,9 +67,12 @@ from flashcards.llm import (
 from flashcards.review import (
     ReviewError,
     FLAG_LABELS,
+    accept_prereqs,
+    accept_split,
     classify_flag,
     clear_flag,
     fetch_flagged,
+    propose_cards,
     propose_rewrite,
     rewrite_card,
 )
@@ -700,9 +704,16 @@ def create_server(
 
                 if method == "POST" and path == "/api/review/propose":
                     assert body is not None
+                    kind = str(body.get("kind") or "rewrite")
                     question = str(body.get("question") or "")
                     answer = str(body.get("answer") or "")
                     guidance = str(body.get("guidance") or "")
+                    if kind not in ("rewrite", "prereq", "split"):
+                        self._json_error(
+                            400,
+                            f"kind must be 'rewrite', 'prereq', or 'split'; "
+                            f"got {kind!r}.")
+                        return
                     if not question.strip():
                         self._json_error(400, "question is required")
                         return
@@ -715,15 +726,114 @@ def create_server(
                         self._json_error(400, str(e))
                         return
                     try:
-                        # Read-only: nothing is written until Save rewrite.
-                        proposal = propose_rewrite(
-                            llm, question=question, answer=answer,
-                            guidance=guidance,
-                        )
+                        # Read-only: nothing is written until accept/save.
+                        if kind == "rewrite":
+                            proposal = propose_rewrite(
+                                llm, question=question, answer=answer,
+                                guidance=guidance,
+                            )
+                        else:
+                            proposal = {"cards": propose_cards(
+                                llm, kind=kind, question=question,
+                                answer=answer, guidance=guidance,
+                            )}
                     except (LLMError, ReviewError) as e:
                         self._json_error(502, str(e))
                         return
-                    self._send(200, {**proposal, "model": spec})
+                    self._send(200, {**proposal, "model": spec,
+                                     "kind": kind})
+                    return
+
+                if method == "POST" and path == "/api/review/accept-prereqs":
+                    assert body is not None
+                    try:
+                        card_id = int(body.get("card_id"))
+                    except (TypeError, ValueError):
+                        self._json_error(400, "card_id is required.")
+                        return
+                    drafts = body.get("cards") or []
+                    config = ctx.load()
+                    with ctx.run.lock:
+                        if ctx.run.busy:
+                            self._json_error(
+                                409, "A run job is busy — retry when it finishes.")
+                            return
+                    try:
+                        pull_if_repo(_personal_dir(config))
+                        source = resolve_source(None, config)
+                        _, _, lines = parse_file(source)
+                        client = AnkiClient(config.anki_connect_url)
+                        count, _ = accept_prereqs(
+                            lines, client, source,
+                            card_id=card_id, cards=drafts,
+                            added=date.today().isoformat(),
+                        )
+                        commit_and_push_if_repo(
+                            _personal_dir(config),
+                            f"flashcards review: {count} prereq card(s)",
+                        )
+                    except (ReviewError, ValueError, ConfigError,
+                            SettingsError) as e:
+                        self._json_error(400, str(e))
+                        return
+                    except AnkiConnectError as e:
+                        self._json_error(502, str(e))
+                        return
+                    except PersonalRepoError as e:
+                        self._json_error(409, str(e))
+                        return
+                    self._send(200, {"added": count, "cleared": True,
+                                     "card_id": card_id})
+                    return
+
+                if method == "POST" and path == "/api/review/accept-split":
+                    assert body is not None
+                    try:
+                        card_id = int(body.get("card_id"))
+                    except (TypeError, ValueError):
+                        self._json_error(400, "card_id is required.")
+                        return
+                    old_front = str(body.get("old_front") or "")
+                    drafts = body.get("cards") or []
+                    if not old_front:
+                        self._json_error(400, "old_front is required.")
+                        return
+                    config = ctx.load()
+                    with ctx.run.lock:
+                        if ctx.run.busy:
+                            self._json_error(
+                                409, "A run job is busy — retry when it finishes.")
+                            return
+                    try:
+                        pull_if_repo(_personal_dir(config))
+                        source = resolve_source(None, config)
+                        cards, _, lines = parse_file(source)
+                        client = AnkiClient(config.anki_connect_url)
+                        result, _ = accept_split(
+                            cards, lines, client, source,
+                            card_id=card_id, old_front=old_front,
+                            cards=drafts, added=date.today().isoformat(),
+                        )
+                        commit_and_push_if_repo(
+                            _personal_dir(config),
+                            f"flashcards review: split {old_front!r} "
+                            f"into {result.count} card(s)",
+                        )
+                    except (ReviewError, ValueError, ConfigError,
+                            SettingsError) as e:
+                        self._json_error(400, str(e))
+                        return
+                    except AnkiConnectError as e:
+                        self._json_error(502, str(e))
+                        return
+                    except PersonalRepoError as e:
+                        self._json_error(409, str(e))
+                        return
+                    self._send(200, {
+                        "added": result.count,
+                        "note_id": result.note_id,
+                        "in_markdown": result.in_markdown,
+                    })
                     return
 
                 if method == "GET" and path == "/api/llm/keys":

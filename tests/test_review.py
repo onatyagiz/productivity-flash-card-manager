@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import pytest
 
-from flashcards.parser import parse_file
+from flashcards.parser import parse_file, parse_lines
 from flashcards.review import (
     FLAG_QUERY,
     ReviewError,
+    accept_prereqs,
+    accept_split,
     classify_flag,
     clear_flag,
     fetch_flagged,
     list_flagged,
+    propose_cards,
     propose_rewrite,
     rewrite_card,
 )
@@ -54,6 +57,11 @@ def test_list_joins_markdown_and_marks_orphans(valid_md):
     assert orphan.in_markdown is False
     assert orphan.flag_label == "split"
     assert orphan.answer == "no markdown"
+
+    # Drafts inherit Category from the Markdown block; orphans have none.
+    assert matched.category == "Git"
+    assert orphan.category == ""
+    assert matched.to_dict()["category"] == "Git"
 
     md_preferred = by_id[3]
     assert md_preferred.in_markdown is True
@@ -240,3 +248,187 @@ def test_propose_rewrite_rejects_a_reply_missing_fields():
     with pytest.raises(ReviewError, match="question"):
         propose_rewrite(FakeLLM(reply={"question": "", "answer": "x"}),
                         question="q", answer="a")
+
+
+# ----------------------------------------------- propose_cards (prereq/split)
+
+TWO_CARDS = {"cards": [
+    {"question": "New Q1?", "answer": "A1."},
+    {"question": "New Q2?", "answer": "A2."},
+]}
+
+
+def test_propose_cards_prereq_prompt_and_result():
+    llm = FakeLLM(reply=TWO_CARDS)
+    cards = propose_cards(llm, kind="prereq", question="What is FSRS?",
+                          answer="A scheduler.", guidance="two basics")
+    assert cards == TWO_CARDS["cards"]
+
+    system, user = llm.calls[0]
+    assert "prerequisite" in system.lower()
+    assert '"cards"' in system
+    assert "acronym" in system.lower()
+    assert "What is FSRS?" in user
+    assert "A scheduler." in user
+    assert "two basics" in user
+
+
+def test_propose_cards_split_prompt_mentions_splitting():
+    llm = FakeLLM(reply=TWO_CARDS)
+    propose_cards(llm, kind="split", question="q", answer="a")
+    system, _ = llm.calls[0]
+    assert "split" in system.lower()
+    assert '"cards"' in system
+
+
+def test_propose_cards_split_requires_at_least_two():
+    llm = FakeLLM(reply={"cards": [{"question": "only", "answer": "one"}]})
+    with pytest.raises(ReviewError, match="at least 2"):
+        propose_cards(llm, kind="split", question="q", answer="a")
+
+
+def test_propose_cards_prereq_allows_a_single_card():
+    llm = FakeLLM(reply={"cards": [{"question": " one ", "answer": " a "}]})
+    assert propose_cards(llm, kind="prereq", question="q", answer="a") == [
+        {"question": "one", "answer": "a"}]
+
+
+def test_propose_cards_rejects_empty_or_malformed_replies():
+    with pytest.raises(ReviewError, match="cards"):
+        propose_cards(FakeLLM(reply={}), kind="prereq",
+                      question="q", answer="a")
+    with pytest.raises(ReviewError, match="cards"):
+        propose_cards(FakeLLM(reply={"cards": []}), kind="prereq",
+                      question="q", answer="a")
+    with pytest.raises(ReviewError, match="question"):
+        propose_cards(FakeLLM(reply={"cards": [{"answer": "a"}]}),
+                      kind="prereq", question="q", answer="a")
+
+
+def test_propose_cards_rejects_an_unknown_kind():
+    with pytest.raises(ReviewError, match="kind"):
+        propose_cards(FakeLLM(), kind="rewrite", question="q", answer="a")
+
+
+# ------------------------------------------------------------ accept_prereqs
+
+DRAFTS = [
+    {"question": "What is a scheduler?", "answer": "It decides review times.",
+     "category": "Git", "deck": "Software Engineering"},
+    {"question": "What is retention?", "answer": "How much you remember.",
+     "category": "Git", "deck": "Software Engineering"},
+]
+
+
+def test_accept_prereqs_appends_pending_blocks_and_clears_the_flag(valid_md):
+    _, _, lines = parse_file(valid_md)
+    client = FakeAnkiClient(cards=_flagged_cards())
+
+    count, new_lines = accept_prereqs(
+        lines, client, valid_md,
+        card_id=3, cards=DRAFTS, added="2026-08-22",
+    )
+
+    assert count == 2
+    on_disk = valid_md.read_text(encoding="utf-8")
+    assert "What is a scheduler?" in on_disk
+    assert "* **Added:** 2026-08-22" in on_disk
+    cards2, issues = parse_lines(new_lines)
+    assert issues == []
+    assert client.flag_updates == [(3, 0)]
+    # Originals stay: nothing was deleted or field-updated.
+    assert client.field_updates == []
+    assert getattr(client, "note_deletions", []) == []
+
+
+def test_accept_prereqs_rejects_incomplete_drafts(valid_md):
+    _, _, lines = parse_file(valid_md)
+    client = FakeAnkiClient(cards=_flagged_cards())
+    before = valid_md.read_text(encoding="utf-8")
+
+    with pytest.raises(ReviewError, match="category"):
+        accept_prereqs(
+            lines, client, valid_md, card_id=3,
+            cards=[{"question": "q", "answer": "a",
+                    "category": "", "deck": "D"}],
+            added="2026-08-22",
+        )
+    assert valid_md.read_text(encoding="utf-8") == before
+    assert client.flag_updates == []
+
+
+def test_accept_prereqs_requires_at_least_one_card(valid_md):
+    _, _, lines = parse_file(valid_md)
+    client = FakeAnkiClient(cards=_flagged_cards())
+    with pytest.raises(ReviewError, match="at least one"):
+        accept_prereqs(lines, client, valid_md,
+                       card_id=3, cards=[], added="2026-08-22")
+
+
+# -------------------------------------------------------------- accept_split
+
+def test_accept_split_replaces_markdown_block_and_deletes_the_note(valid_md):
+    md_cards, _, lines = parse_file(valid_md)
+    client = FakeAnkiClient(cards=_flagged_cards())
+
+    result, new_lines = accept_split(
+        md_cards, lines, client, valid_md,
+        card_id=1, old_front="What is a branch?",
+        cards=DRAFTS, added="2026-08-22",
+    )
+
+    assert result.note_id == 101
+    assert result.in_markdown is True
+    assert result.count == 2
+    on_disk = valid_md.read_text(encoding="utf-8")
+    assert "What is a branch?" not in on_disk
+    assert "What is a scheduler?" in on_disk
+    cards2, issues = parse_lines(new_lines)
+    assert issues == []
+    assert client.note_deletions == [[101]]
+    # The note is gone — no flag write needed.
+    assert client.flag_updates == []
+
+
+def test_accept_split_orphan_appends_and_deletes_anki_only(valid_md):
+    md_cards, _, lines = parse_file(valid_md)
+    client = FakeAnkiClient(cards=_flagged_cards())
+    before_questions = [c.question for c in md_cards]
+
+    result, new_lines = accept_split(
+        md_cards, lines, client, valid_md,
+        card_id=2, old_front="Anki-only orphan?",
+        cards=DRAFTS, added="2026-08-22",
+    )
+
+    assert result.in_markdown is False
+    assert client.note_deletions == [[102]]
+    cards2, _ = parse_lines(new_lines)
+    assert [c.question for c in cards2[:len(before_questions)]] == \
+        before_questions, "existing blocks untouched"
+    assert len(cards2) == len(before_questions) + 2
+
+
+def test_accept_split_resolves_the_note_before_writing(valid_md):
+    md_cards, _, lines = parse_file(valid_md)
+    client = FakeAnkiClient(cards=_flagged_cards())
+    before = valid_md.read_text(encoding="utf-8")
+
+    with pytest.raises(ReviewError, match="No Anki note"):
+        accept_split(
+            md_cards, lines, client, valid_md,
+            card_id=9, old_front="does not exist",
+            cards=DRAFTS, added="2026-08-22",
+        )
+    assert valid_md.read_text(encoding="utf-8") == before
+    assert client.note_deletions == []
+
+
+def test_accept_split_requires_at_least_one_card(valid_md):
+    md_cards, _, lines = parse_file(valid_md)
+    client = FakeAnkiClient(cards=_flagged_cards())
+    with pytest.raises(ReviewError, match="at least one"):
+        accept_split(md_cards, lines, client, valid_md,
+                     card_id=1, old_front="What is a branch?",
+                     cards=[], added="2026-08-22")
+    assert client.note_deletions == []

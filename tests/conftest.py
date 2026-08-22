@@ -102,6 +102,7 @@ class FakeAnkiClient(AnkiClient):
         self.deck_changes: list[tuple[list[int], str]] = []
         self.field_updates: list[tuple[int, str, str]] = []
         self.flag_updates: list[tuple[int, int]] = []
+        self.note_deletions: list[list[int]] = []
 
     def invoke(self, action, **params):
         raise AssertionError(f"unexpected raw invoke({action!r}) in tests")
@@ -201,6 +202,16 @@ class FakeAnkiClient(AnkiClient):
             if int(c.get("note", c["cardId"])) == nid:
                 c["front"] = front
                 c["back"] = back
+
+    def delete_notes(self, note_ids):
+        self._check_reachable()
+        ids = [int(i) for i in note_ids]
+        self.note_deletions.append(ids)
+        id_set = set(ids)
+        self.cards = [
+            c for c in self.cards
+            if int(c.get("note", c["cardId"])) not in id_set
+        ]
 
     def set_card_flag(self, card_id, flag):
         self._check_reachable()

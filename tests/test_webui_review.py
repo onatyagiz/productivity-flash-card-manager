@@ -122,10 +122,12 @@ def test_get_flags_joins_markdown_and_orphans(rev):
     assert matched["flag_label"] == "rewrite"
     assert matched["queue_label"] == "review"
     assert matched["question"] == "What is a branch?"
+    assert matched["category"] == "Git"
     orphan = by_id[2]
     assert orphan["in_markdown"] is False
     assert orphan["flag_label"] == "split"
     assert orphan["answer"] == "no markdown"
+    assert orphan["category"] == ""
 
 
 def test_get_flags_unreachable_anki_is_502(rev):
@@ -356,6 +358,147 @@ def test_llm_ping_endpoint_reports_failures_as_502(rev, fake_llm):
     status, payload = _request(rev.base, "POST", "/api/llm/ping", {})
     assert status == 502
     assert "API key" in payload["error"]
+
+
+DRAFTS = [
+    {"question": "What is a scheduler?", "answer": "It decides review times.",
+     "category": "Git", "deck": "Software Engineering"},
+    {"question": "What is retention?", "answer": "How much you remember.",
+     "category": "Git", "deck": "Software Engineering"},
+]
+
+
+def test_propose_prereq_kind_returns_card_drafts(rev, fake_llm):
+    fake_llm.reply = {"cards": [{"question": "P1?", "answer": "A1."}]}
+    before = rev.source.read_text(encoding="utf-8")
+    status, payload = _request(rev.base, "POST", "/api/review/propose", {
+        "kind": "prereq",
+        "question": "What is a branch?",
+        "answer": "An independent line of work in git.",
+        "guidance": "one basic card",
+    })
+    assert status == 200
+    assert payload["kind"] == "prereq"
+    assert payload["cards"] == [{"question": "P1?", "answer": "A1."}]
+    system, user = fake_llm.instances[0].calls[0]
+    assert "prerequisite" in system.lower()
+    assert "one basic card" in user
+    # Proposals stay read-only.
+    assert rev.source.read_text(encoding="utf-8") == before
+    assert rev.commits == []
+
+
+def test_propose_split_kind_uses_the_split_prompt(rev, fake_llm):
+    fake_llm.reply = {"cards": [
+        {"question": "S1?", "answer": "A1."},
+        {"question": "S2?", "answer": "A2."},
+    ]}
+    status, payload = _request(rev.base, "POST", "/api/review/propose", {
+        "kind": "split", "question": "q", "answer": "a",
+    })
+    assert status == 200
+    assert len(payload["cards"]) == 2
+    system, _ = fake_llm.instances[0].calls[0]
+    assert "split" in system.lower()
+
+
+def test_propose_rejects_an_unknown_kind(rev, fake_llm):
+    status, payload = _request(rev.base, "POST", "/api/review/propose", {
+        "kind": "explode", "question": "q", "answer": "a",
+    })
+    assert status == 400
+    assert "kind" in payload["error"]
+    assert fake_llm.instances == []
+
+
+def test_accept_prereqs_appends_clears_flag_and_commits(rev):
+    status, payload = _request(rev.base, "POST", "/api/review/accept-prereqs", {
+        "card_id": 1,
+        "cards": DRAFTS,
+    })
+    assert status == 200
+    assert payload["added"] == 2
+    text = rev.source.read_text(encoding="utf-8")
+    assert "What is a scheduler?" in text
+    assert "What is a branch?" in text, "original card stays"
+    assert rev.client.cards_info([1])[0]["flags"] == 0
+    assert len(rev.commits) == 1
+    assert "prereq" in rev.commits[0][1]
+
+
+def test_accept_prereqs_rejects_incomplete_drafts(rev):
+    before = rev.source.read_text(encoding="utf-8")
+    status, payload = _request(rev.base, "POST", "/api/review/accept-prereqs", {
+        "card_id": 1,
+        "cards": [{"question": "q", "answer": "a",
+                   "category": "", "deck": "Software Engineering"}],
+    })
+    assert status == 400
+    assert "category" in payload["error"]
+    assert rev.source.read_text(encoding="utf-8") == before
+    assert rev.commits == []
+
+
+def test_accept_split_rewrites_markdown_and_deletes_the_note(rev):
+    status, payload = _request(rev.base, "POST", "/api/review/accept-split", {
+        "card_id": 1,
+        "old_front": "What is a branch?",
+        "cards": DRAFTS,
+    })
+    assert status == 200
+    assert payload["added"] == 2
+    assert payload["note_id"] == 101
+    assert payload["in_markdown"] is True
+    text = rev.source.read_text(encoding="utf-8")
+    assert "What is a branch?" not in text
+    assert "What is a scheduler?" in text
+    assert rev.client.note_deletions == [[101]]
+    assert len(rev.commits) == 1
+    assert "split" in rev.commits[0][1]
+
+
+def test_accept_split_missing_front_is_400_and_touches_nothing(rev):
+    before = rev.source.read_text(encoding="utf-8")
+    status, payload = _request(rev.base, "POST", "/api/review/accept-split", {
+        "card_id": 1,
+        "old_front": "does not exist",
+        "cards": DRAFTS,
+    })
+    assert status == 400
+    assert "No Anki note" in payload["error"]
+    assert rev.source.read_text(encoding="utf-8") == before
+    assert rev.client.note_deletions == []
+    assert rev.commits == []
+
+
+def test_accept_endpoints_respect_the_busy_lock(rev, monkeypatch):
+    release = threading.Event()
+
+    def slow_check(path, config):
+        release.wait(timeout=5)
+        return 0
+
+    monkeypatch.setattr(webui_server, "run_check", slow_check)
+    try:
+        status, _ = _request(rev.base, "POST", "/api/run/check")
+        assert status == 200
+        deadline = time.time() + 2
+        while time.time() < deadline:
+            _, payload = _request(rev.base, "GET", "/api/run/status")
+            if payload.get("busy"):
+                break
+            time.sleep(0.01)
+        status, _ = _request(rev.base, "POST", "/api/review/accept-prereqs", {
+            "card_id": 1, "cards": DRAFTS,
+        })
+        assert status == 409
+        status, _ = _request(rev.base, "POST", "/api/review/accept-split", {
+            "card_id": 1, "old_front": "What is a branch?", "cards": DRAFTS,
+        })
+        assert status == 409
+        assert rev.client.note_deletions == []
+    finally:
+        release.set()
 
 
 def test_rewrite_while_run_job_busy_is_409(rev, monkeypatch):

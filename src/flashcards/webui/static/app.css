@@ -343,6 +343,16 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
   cursor: pointer;
 }
 .review-item:last-child { border-bottom: 0; }
+
+.draft-list { list-style: none; margin: 0; padding: 0; }
+.draft-item {
+  padding: var(--s3);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--surface-2);
+  margin-bottom: var(--s2);
+}
+.draft-item:last-child { margin-bottom: 0; }
 .review-item:hover { background: var(--surface-2); }
 .review-item--selected { background: var(--accent-soft); }
 .review-item__q { flex: 1; font-family: var(--mono); font-size: 12.5px; }

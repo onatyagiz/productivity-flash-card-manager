@@ -12,6 +12,8 @@
     reviewCards: [],
     reviewSelectedId: null,
     reviewOldFront: "",
+    reviewDrafts: null,
+    approvedDecks: [],
     pollTimer: null,
   };
 
@@ -143,6 +145,7 @@
     const data = await api("GET", "/api/decks");
     const decks = data.decks || [];
     const proposed = data.proposed || [];
+    state.approvedDecks = decks;
     $("#decks-count").textContent = String(decks.length);
     $("#decks-tab-count").textContent = String(decks.length + proposed.length);
     const list = $("#deck-list");
@@ -477,6 +480,8 @@
       ? ""
       : "Anki-only — save writes Anki, not Markdown.";
     $("#review-propose-hint").hidden = true;
+    cancelReviewDrafts();
+    syncProposeButton(card);
     renderReviewList();
   }
 
@@ -491,6 +496,7 @@
       card.flag = flag;
       card.flag_label = CLASSIFY_FLAGS[flag].toLowerCase();
       updateReviewFilterLabels();
+      syncProposeButton(card);
       renderReviewList();
     } catch (e) {
       showBanner("err", "Could not classify card", e.message);
@@ -573,9 +579,27 @@
     }
   }
 
-  async function proposeReviewRewrite() {
+  function reviewKindFor(card) {
+    if (card.flag === 1) return "split";
+    if (card.flag === 2) return "prereq";
+    return "rewrite";
+  }
+
+  const PROPOSE_LABELS = {
+    rewrite: "Propose rewrite",
+    prereq: "Propose prereqs",
+    split: "Propose split",
+  };
+
+  function syncProposeButton(card) {
+    $("#btn-review-propose").textContent =
+      PROPOSE_LABELS[card ? reviewKindFor(card) : "rewrite"];
+  }
+
+  async function proposeReview() {
     const card = state.reviewCards.find((c) => c.card_id === state.reviewSelectedId);
     if (!card) return;
+    const kind = reviewKindFor(card);
     const btn = $("#btn-review-propose");
     const hint = $("#review-propose-hint");
     btn.disabled = true;
@@ -583,21 +607,194 @@
     hint.hidden = true;
     try {
       const proposal = await api("POST", "/api/review/propose", {
+        kind,
         question: $("#review-q").value,
         answer: $("#review-a").value,
         guidance: $("#review-guidance").value,
         model: $("#review-model").value,
       });
-      $("#review-q").value = proposal.question;
-      $("#review-a").value = proposal.answer;
-      hint.textContent = `Proposal from ${proposal.model} — edit freely, then Save rewrite.`;
-      hint.hidden = false;
+      if (kind === "rewrite") {
+        $("#review-q").value = proposal.question;
+        $("#review-a").value = proposal.answer;
+        hint.textContent = `Proposal from ${proposal.model} — edit freely, then Save rewrite.`;
+        hint.hidden = false;
+      } else {
+        state.reviewDrafts = {
+          kind,
+          cards: proposal.cards.map((c) => ({
+            question: c.question,
+            answer: c.answer,
+            category: card.category || "",
+            deck: card.deck || "",
+          })),
+        };
+        hint.textContent = `Drafts from ${proposal.model} — edit, then accept.`;
+        hint.hidden = false;
+        renderReviewDrafts();
+      }
     } catch (e) {
       hint.textContent = e.message;
       hint.hidden = false;
     } finally {
       btn.disabled = false;
-      btn.textContent = "Propose rewrite";
+      syncProposeButton(card);
+    }
+  }
+
+  function draftField(labelText, control) {
+    const field = document.createElement("div");
+    field.className = "field";
+    const label = document.createElement("label");
+    label.className = "field__label";
+    label.textContent = labelText;
+    field.appendChild(label);
+    field.appendChild(control);
+    return field;
+  }
+
+  function renderReviewDrafts() {
+    const drafts = state.reviewDrafts;
+    const panel = $("#review-drafts");
+    if (!drafts) {
+      panel.hidden = true;
+      return;
+    }
+    panel.hidden = false;
+    $("#review-drafts-title").textContent = drafts.kind === "split"
+      ? "Proposed split — replaces the original card"
+      : "Proposed prerequisite cards — the original stays";
+    $("#review-drafts-hint").textContent = drafts.kind === "split"
+      ? "Accepting deletes the original note from Anki (after a confirm)."
+      : "Accepted cards are added as pending and imported by the next sync.";
+
+    const list = $("#review-drafts-list");
+    list.innerHTML = "";
+    drafts.cards.forEach((draft, idx) => {
+      const li = document.createElement("li");
+      li.className = "stack draft-item";
+
+      const q = document.createElement("textarea");
+      q.className = "input";
+      q.rows = 2;
+      q.value = draft.question;
+      q.addEventListener("input", () => {
+        draft.question = q.value;
+        syncDraftAccept();
+      });
+
+      const a = document.createElement("textarea");
+      a.className = "input";
+      a.rows = 3;
+      a.value = draft.answer;
+      a.addEventListener("input", () => {
+        draft.answer = a.value;
+        syncDraftAccept();
+      });
+
+      const cat = document.createElement("input");
+      cat.className = "input";
+      cat.value = draft.category;
+      cat.placeholder = "Category";
+      cat.addEventListener("input", () => {
+        draft.category = cat.value;
+        syncDraftAccept();
+      });
+
+      const deck = document.createElement("select");
+      deck.className = "select";
+      const options = state.approvedDecks.includes(draft.deck) || !draft.deck
+        ? state.approvedDecks
+        : [draft.deck, ...state.approvedDecks];
+      for (const name of options) {
+        const opt = document.createElement("option");
+        opt.value = name;
+        opt.textContent = name;
+        if (name === draft.deck) opt.selected = true;
+        deck.appendChild(opt);
+      }
+      if (!draft.deck && state.approvedDecks.length) {
+        draft.deck = state.approvedDecks[0];
+      }
+      deck.addEventListener("change", () => {
+        draft.deck = deck.value;
+        syncDraftAccept();
+      });
+
+      const remove = document.createElement("button");
+      remove.className = "btn btn--sm btn--ghost";
+      remove.type = "button";
+      remove.textContent = "Remove";
+      remove.addEventListener("click", () => {
+        drafts.cards.splice(idx, 1);
+        renderReviewDrafts();
+      });
+
+      li.appendChild(draftField(`Q (card ${idx + 1})`, q));
+      li.appendChild(draftField("A", a));
+      li.appendChild(draftField("Category", cat));
+      li.appendChild(draftField("Deck", deck));
+      const row = document.createElement("div");
+      row.className = "row";
+      row.appendChild(remove);
+      li.appendChild(row);
+      list.appendChild(li);
+    });
+    syncDraftAccept();
+  }
+
+  function syncDraftAccept() {
+    const drafts = state.reviewDrafts;
+    const btn = $("#btn-drafts-accept");
+    if (!drafts) return;
+    const complete = drafts.cards.length > 0 && drafts.cards.every((c) =>
+      c.question.trim() && c.answer.trim() && c.category.trim() && c.deck.trim()
+    );
+    btn.disabled = !complete;
+    btn.textContent = drafts.kind === "split"
+      ? `Replace original with ${drafts.cards.length} card(s)`
+      : `Add ${drafts.cards.length} card(s)`;
+  }
+
+  function cancelReviewDrafts() {
+    state.reviewDrafts = null;
+    $("#review-drafts").hidden = true;
+  }
+
+  async function acceptReviewDrafts() {
+    const drafts = state.reviewDrafts;
+    const card = state.reviewCards.find((c) => c.card_id === state.reviewSelectedId);
+    if (!drafts || !card) return;
+    if (drafts.kind === "split") {
+      const ok = confirm(
+        "Accepting the split permanently deletes the original card " +
+        "(note, scheduling history) from Anki. Continue?"
+      );
+      if (!ok) return;
+    }
+    const btn = $("#btn-drafts-accept");
+    btn.disabled = true;
+    try {
+      if (drafts.kind === "split") {
+        await api("POST", "/api/review/accept-split", {
+          card_id: card.card_id,
+          old_front: state.reviewOldFront || card.question,
+          cards: drafts.cards,
+        });
+        showBanner("ok", `Split into ${drafts.cards.length} cards`, card.question);
+      } else {
+        await api("POST", "/api/review/accept-prereqs", {
+          card_id: card.card_id,
+          cards: drafts.cards,
+        });
+        showBanner("ok", `Added ${drafts.cards.length} prereq cards`, card.question);
+      }
+      cancelReviewDrafts();
+      state.reviewSelectedId = null;
+      $("#review-editor").hidden = true;
+      await refreshReview();
+    } catch (e) {
+      showBanner("err", "Could not accept drafts", e.message);
+      btn.disabled = false;
     }
   }
 
@@ -859,7 +1056,20 @@
     });
     $("#btn-review-save").addEventListener("click", () => saveReviewRewrite());
     $("#btn-review-clear").addEventListener("click", () => clearReviewFlag());
-    $("#btn-review-propose").addEventListener("click", () => proposeReviewRewrite());
+    $("#btn-review-propose").addEventListener("click", () => proposeReview());
+    $("#btn-drafts-accept").addEventListener("click", () => acceptReviewDrafts());
+    $("#btn-drafts-cancel").addEventListener("click", () => cancelReviewDrafts());
+    $("#btn-draft-add").addEventListener("click", () => {
+      if (!state.reviewDrafts) return;
+      const card = state.reviewCards.find((c) => c.card_id === state.reviewSelectedId);
+      state.reviewDrafts.cards.push({
+        question: "",
+        answer: "",
+        category: (card && card.category) || "",
+        deck: (card && card.deck) || "",
+      });
+      renderReviewDrafts();
+    });
 
     $("#cat-add-form").addEventListener("submit", async (ev) => {
       ev.preventDefault();

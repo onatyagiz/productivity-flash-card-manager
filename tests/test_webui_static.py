@@ -241,6 +241,31 @@ def test_selecting_a_card_clears_the_previous_guidance():
         "guidance from the previous card must not leak into the next one"
 
 
+# ------------------------------------------------ drafts panel (prereq/split)
+
+def test_review_panel_has_drafts_elements():
+    assert 'id="review-drafts"' in INDEX
+    assert 'id="review-drafts-list"' in INDEX
+    assert 'id="btn-draft-add"' in INDEX, "needs an Add card button"
+    assert 'id="btn-drafts-accept"' in INDEX
+    assert 'id="btn-drafts-cancel"' in INDEX
+
+
+def test_drafts_panel_starts_hidden():
+    tag = re.search(r'<div[^>]*\bid="review-drafts"[^>]*>', INDEX)
+    assert tag is not None
+    assert "hidden" in tag.group(0)
+
+
+def test_app_js_calls_the_accept_endpoints():
+    assert "/api/review/accept-prereqs" in JS
+    assert "/api/review/accept-split" in JS
+
+
+def test_split_accept_asks_for_confirmation():
+    assert "confirm(" in JS, "deleting the original Anki note needs a confirm"
+
+
 # ---------------------------------------------------- config tab LLM keys
 
 def test_config_panel_has_llm_key_elements():

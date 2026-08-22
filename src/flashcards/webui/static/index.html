@@ -266,6 +266,16 @@
             <button class="btn" id="btn-review-clear" type="button">Clear flag</button>
           </div>
         </div>
+        <div class="stack" id="review-drafts" hidden>
+          <div class="card__head"><h3 id="review-drafts-title">Proposed cards</h3></div>
+          <ul class="stack draft-list" id="review-drafts-list"></ul>
+          <div class="row">
+            <button class="btn" id="btn-draft-add" type="button">Add card</button>
+            <button class="btn btn--primary" id="btn-drafts-accept" type="button" disabled>Accept</button>
+            <button class="btn btn--ghost" id="btn-drafts-cancel" type="button">Cancel</button>
+          </div>
+          <p class="field__hint" id="review-drafts-hint"></p>
+        </div>
       </div>
       <div class="stack" id="review-anki-down" hidden>
         <p class="field__hint" id="review-anki-down-msg"></p>
