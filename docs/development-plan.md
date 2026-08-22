@@ -23,6 +23,20 @@ Shipped so far:
   1–7, classifies with Split / Prereq / Rewrite, and saves Q/A via
   `writeback.set_qa` + `updateNoteFields` + flag clear. D2: Q/A editor
   only. D3: `set_qa` lives in `writeback.py`.
+- **2026-08-22 — Review stage 2, M1+M2: LLM rewrite proposals + key
+  management.** `llm.py` speaks Anthropic / OpenAI / Gemini over plain
+  `urllib` (D1 resolved: REST, no SDK dependency; JSON-mode replies;
+  transient failures retried once, auth failures name the env var).
+  `[llm]` config: default/models/timeout/keys_file; models feed a
+  per-call picker (Haiku 4.5 default, Opus 4.8, GPT-5 mini, Gemini 2.5
+  Flash, Gemini 3.1 Pro for mathematics). Keys: env vars win, then the
+  env-style `keys_file` (chmod 600, outside git) — managed from the
+  Config tab's "LLM API keys" card (create-on-save, masked status, Test
+  connection) or verified via `flashcards llm-ping`. Review tab: guidance
+  box (cleared per card) + Propose rewrite pre-fills the Q/A editor
+  (`POST /api/review/propose`, read-only until Save rewrite); the prompt
+  embeds the card-quality contract (self-contained, acronyms expanded,
+  `(Reminder: …)` prefix, one idea, plain text).
 
 ## At a glance
 
@@ -30,94 +44,27 @@ Difficulty scale — **S**: an hour or two, no new machinery. **M**: a full
 session; new module + endpoints + UI surface, tests first. **L**:
 multi-day; a format/architecture change with data migration.
 
-| # | Item                                       | Difficulty        | Blocked by |
-|---|--------------------------------------------|-------------------|------------|
-| 1 | Flagged-card review — stage 2 (LLM)        | M+                | — (planned below) |
-| 2 | Chat capture from claude.ai ("Cowork job") | M code + unknowns | tests T1–T7; decision D4 |
-| 3 | Subdeck hierarchy                          | L                 | — (do before #4) |
-| 4 | Card priority tiers                        | M–L               | #3; decision D8 |
+| # | Item                                        | Difficulty        | Blocked by |
+|---|---------------------------------------------|-------------------|------------|
+| 1 | Flagged-card review — stage 2 rest (M3+M4)  | M                 | — (planned below) |
+| 2 | Chat capture from claude.ai ("Cowork job")  | M code + unknowns | tests T1–T7; decision D4 |
+| 3 | Subdeck hierarchy                           | L                 | — (do before #4) |
+| 4 | Card priority tiers                         | M–L               | #3; decision D8 |
 
 Suggested order: run the T-checks for #2 in parallel — they are app
 checks on the phone/Mac, no coding; then pick #1 or #2. #3 and #4 stay
 parked until card volume makes them worth it.
 
-## 1. Flagged-card review — stage 2 (LLM) (M+) — planned 2026-08-22
+## 1. Flagged-card review — stage 2 remainder: M3 + M4 (M)
 
-Stage 1 is live on the Review tab (filters, classify buttons, manual
-Q/A rewrite). Spec:
-`docs/superpowers/specs/2026-08-12-flagged-card-review-design.md`.
+Stage 1 (filters, classify, manual rewrite) and stage-2 M1+M2 (LLM
+provider layer, rewrite proposals) are live — see "Shipped so far".
+Spec: `docs/superpowers/specs/2026-08-12-flagged-card-review-design.md`.
+What's left is LLM-drafted *new* cards:
 
-Stage 2 adds LLM proposals driven by user guidance; editable drafts;
-accept writes Markdown first, then Anki. Adds the pipeline's first
-delete path (`deleteNotes` on accepted splits).
-
-### Design (agreed 2026-08-22)
-
-**Provider layer** — a new `llm.py` module speaks to three providers
-over plain HTTPS with `urllib` (no SDKs — same zero-dependency style as
-`AnkiClient`): Anthropic Messages, OpenAI Chat Completions, and Google
-Gemini `generateContent` (useful for mathematics-heavy cards). Models
-are named `provider:model` strings. Every call requests JSON output
-(OpenAI `response_format`, Gemini `responseMimeType`; Anthropic by
-prompt) and parses it defensively. This resolves D1.
-
-**Config** — new `[llm]` section in `config.toml`:
-
-```toml
-[llm]
-default = "anthropic:claude-haiku-4-5"
-models = [
-  "anthropic:claude-haiku-4-5",
-  "openai:gpt-5-mini",
-  "gemini:gemini-2.5-flash",
-]
-timeout = 60
-keys_file = "~/.config/flashcards/llm-keys.env"
-```
-
-`models` populates a model picker on the Review tab so a different
-provider can be chosen per proposal (e.g. Gemini for math cards). API
-keys never appear in config or any repo: at call time the
-`ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY` environment
-variables win, with `keys_file` (env-style, chmod 600, editable from the
-Config tab's "LLM API keys" card, created with a template on first save)
-filling anything unset. `flashcards llm-ping` and the UI's Test
-connection button verify a key end to end.
-
-**Failure handling** — one typed error (`LLMError`) with a clear,
-user-facing message surfaced in the Review tab like existing errors:
-
-- Missing/invalid key (no env var, HTTP 401/403): fail immediately, no
-  retry; the message names the env var to set.
-- Transient (HTTP 429, 5xx, network error, timeout, malformed JSON in
-  the reply): retry once, then fail.
-- Proposals are read-only — a failed or half-finished LLM call never
-  touches Markdown or Anki. Accept paths keep the stage-1 ordering
-  (resolve note id → Markdown write → Anki write → flag) so there are
-  no new partial-write states; the Anki delete in M4 happens strictly
-  last, after the Markdown write succeeds.
-
-**Prompting** — proposal prompts embed the card-quality contract from
-the agent rules: self-contained, acronyms expanded alongside the
-abbreviation, optional one-sentence `(Reminder: …)` prefix on the
-question, one idea per card, plain text (Anki renders fields verbatim).
-
-### Milestones (tests first; user-tests after each)
-
-- **M1 — LLM provider layer.** `[llm]` config load/render/save;
-  `llm.py` with `complete_json(system, user)` for all three providers
-  via an injectable transport (mirrors the `AnkiClient` test pattern);
-  error taxonomy + single-retry policy. A `flashcards llm-ping
-  [--model provider:model]` subcommand sends a trivial prompt so each
-  key/provider can be verified from the terminal.
-- **M2 — Rewrite proposals.** `review.propose_rewrite(card, guidance,
-  llm)` returns a proposed Q/A; `POST /api/review/propose` (kind
-  `rewrite`); Review tab gains a guidance box, model picker, and
-  "Propose rewrite" button that pre-fills the existing Q/A editor —
-  the user edits and saves with the stage-1 Save rewrite.
-- **M3 — Prereq drafts.** Kind `prereq` returns N new-card drafts
-  (Q/A + Category/Deck); a drafts panel renders them editable; accept
-  appends them as pending blocks to the source Markdown (new
+- **M3 — Prereq drafts.** Propose kind `prereq` returns N new-card
+  drafts (Q/A + Category/Deck); a drafts panel renders them editable;
+  accept appends them as pending blocks to the source Markdown (new
   `writeback.append_cards`) and clears the original's flag; the normal
   sync imports them with its usual dedupe and taxonomy gating.
 - **M4 — Split drafts + delete.** Same drafts panel for kind `split`;
@@ -125,8 +72,11 @@ question, one idea per card, plain text (Anki renders fields verbatim).
   block (new `writeback.delete_block`), then `deleteNotes` the original
   — the pipeline's first delete path, behind an explicit confirm step.
 
-Order is by risk: M2 is stage-1 machinery plus a pre-fill; M3 is
-append-only; M4 carries the delete.
+Both keep the established write ordering (Markdown first, then Anki;
+the M4 delete strictly last, after the Markdown write succeeds), and
+both reuse M1's provider layer unchanged. M3 ships before M4: it is
+append-only, while M4 carries the delete risk. Tests first; user-test
+after each milestone.
 
 ## 2. Chat capture from claude.ai — the "Cowork job" (M code + unknowns)
 
@@ -242,9 +192,6 @@ are out for now — run the harvest as a manual weekly session either way.
 
 ## Open decisions
 
-- **D1** *(decided 2026-08-22)* Stage-2 LLM transport: plain-`urllib`
-  REST calls to Anthropic / OpenAI / Gemini (no SDK dependency), model
-  chosen per call from `[llm].models`, keys from env vars. See item 1.
 - **D4** Chat-capture transport: Drive inbox (A) vs git-repo inbox (B) —
   decide after T1–T7.
 - **D5** Harvest cadence and trigger: manual weekly session vs scheduled
