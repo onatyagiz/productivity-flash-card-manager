@@ -84,3 +84,22 @@ class AnkiClient:
         # changeDeck preserves all scheduling state and creates `deck` if
         # missing; one batch per migration.
         self.invoke("changeDeck", cards=[int(i) for i in card_ids], deck=deck)
+
+    def update_note_fields(self, note_id: int, front: str, back: str) -> None:
+        # Rewrites Front/Back on an existing note; scheduling is preserved.
+        self.invoke(
+            "updateNoteFields",
+            note={
+                "id": int(note_id),
+                "fields": {"Front": front, "Back": back},
+            },
+        )
+
+    def set_card_flag(self, card_id: int, flag: int) -> None:
+        # Documented safe use of setSpecificValueOfCard: flags 0–7.
+        self.invoke(
+            "setSpecificValueOfCard",
+            card=int(card_id),
+            keys=["flags"],
+            newValues=[int(flag)],
+        )

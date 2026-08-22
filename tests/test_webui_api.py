@@ -596,6 +596,26 @@ def test_post_pick_file_log_kind(api, monkeypatch):
     assert seen["default_path"] == "/tmp/old.log"
 
 
+def test_post_pick_file_toml_kind_defaults_to_taxonomy(api, monkeypatch):
+    from flashcards.webui import server as webui_server
+
+    seen: dict = {}
+
+    def fake_pick(*, kind="markdown", default_path=None):
+        seen["kind"] = kind
+        seen["default_path"] = default_path
+        return "/tmp/taxonomy.toml"
+
+    monkeypatch.setattr(webui_server, "pick_file", fake_pick)
+    status, body = _request(api["base"], "POST", "/api/pick-file", {
+        "kind": "toml",
+    })
+    assert status == 200
+    assert body["path"] == "/tmp/taxonomy.toml"
+    assert seen["kind"] == "toml"
+    assert seen["default_path"] == str(api["taxonomy_path"])
+
+
 def test_sync_starts_anki_before_importing(api, monkeypatch):
     """Sync should bring Anki up itself rather than failing on connection refused."""
     from flashcards.settings import AnkiStart

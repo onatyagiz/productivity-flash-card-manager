@@ -373,6 +373,7 @@ def pick_file(*, kind: str = "markdown",
 
     kind:
       - ``markdown`` — open an existing Markdown/text file
+      - ``toml`` — open an existing taxonomy TOML file
       - ``log`` — save-style dialog (path may not exist yet)
 
     macOS only. Raises `PickCancelled` on dismiss, `SettingsError` otherwise.
@@ -395,6 +396,18 @@ tell application "SystemUIServer"
     return POSIX path of theFile
 end tell
 """
+    elif kind == "toml":
+        # No `of type` filter: macOS has no standard TOML UTI, so .toml files
+        # get a dynamic type and are greyed out under public.plain-text.
+        loc = " default location _default ¬\n" if folder else ""
+        script = f"""\
+tell application "SystemUIServer"
+    activate
+{default_clause}    set theFile to choose file with prompt "Select taxonomy TOML file" ¬
+{loc}        without multiple selections allowed
+    return POSIX path of theFile
+end tell
+"""
     elif kind == "log":
         loc = " default location _default ¬\n" if folder else ""
         default_name = "flashcards.log"
@@ -409,7 +422,9 @@ tell application "SystemUIServer"
 end tell
 """
     else:
-        raise SettingsError(f"Unknown pick kind {kind!r}. Use 'markdown' or 'log'.")
+        raise SettingsError(
+            f"Unknown pick kind {kind!r}. Use 'markdown', 'log', or 'toml'."
+        )
 
     return _run_osascript(script)
 

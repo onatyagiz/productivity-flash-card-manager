@@ -65,3 +65,29 @@ def test_pick_log_uses_save_dialog(monkeypatch, tmp_path):
     monkeypatch.setattr(settings.subprocess, "run", fake_run)
     assert pick_file(kind="log", default_path=tmp_path / "old.log") == "/tmp/flashcards.log"
     assert "choose file name" in seen[0]
+
+
+def test_pick_toml_uses_open_dialog(monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, "PLATFORM", "darwin")
+    existing = tmp_path / "taxonomy.toml"
+    existing.write_text("[categories]\nnames = []\n", encoding="utf-8")
+    seen: list[str] = []
+
+    def fake_run(args, **kwargs):
+        seen.append(args[-1])
+        return MagicMock(returncode=0, stdout=f"{existing}\n", stderr="")
+
+    monkeypatch.setattr(settings.subprocess, "run", fake_run)
+    assert pick_file(kind="toml", default_path=existing) == str(existing)
+    script = seen[0]
+    assert "choose file" in script
+    assert "choose file name" not in script
+    assert "taxonomy TOML" in script
+    assert "of type" not in script
+    assert str(tmp_path) in script
+
+
+def test_pick_file_unknown_kind_errors(monkeypatch):
+    monkeypatch.setattr(settings, "PLATFORM", "darwin")
+    with pytest.raises(SettingsError, match="markdown.*log.*toml"):
+        pick_file(kind="csv")

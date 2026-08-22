@@ -100,6 +100,8 @@ class FakeAnkiClient(AnkiClient):
         # {"cardId", "front", "deck", "queue", "type", "tags"}.
         self.cards = cards if cards is not None else []
         self.deck_changes: list[tuple[list[int], str]] = []
+        self.field_updates: list[tuple[int, str, str]] = []
+        self.flag_updates: list[tuple[int, int]] = []
 
     def invoke(self, action, **params):
         raise AssertionError(f"unexpected raw invoke({action!r}) in tests")
@@ -140,11 +142,20 @@ class FakeAnkiClient(AnkiClient):
             raise AnkiConnectError("Cannot reach AnkiConnect at http://fake")
 
     def find_cards(self, query):
-        """Supports the narrow grammar build_query() emits:
-        deck:"X" optionally followed by tag:"t"."""
+        """Supports deck:"X" [tag:"t"], flag:N, and -flag:0."""
         import re
 
         self._check_reachable()
+        if query == "-flag:0":
+            return [
+                c["cardId"] for c in self.cards if c.get("flags", 0) != 0
+            ]
+        flag_match = re.fullmatch(r"flag:(\d)", query)
+        if flag_match:
+            flag = int(flag_match.group(1))
+            return [
+                c["cardId"] for c in self.cards if c.get("flags", 0) == flag
+            ]
         match = re.fullmatch(r'deck:"([^"]+)"(?:\s+tag:"([^"]+)")?', query)
         if match is None:
             raise AssertionError(f"FakeAnkiClient cannot parse query {query!r}")
@@ -160,14 +171,45 @@ class FakeAnkiClient(AnkiClient):
         return [
             {
                 "cardId": c["cardId"],
+                "note": int(c.get("note", c["cardId"])),
                 "deckName": c["deck"],
                 "queue": c["queue"],
                 "type": c["type"],
-                "fields": {"Front": {"value": c["front"]}},
+                "flags": int(c.get("flags", 0)),
+                "fields": {
+                    "Front": {"value": c["front"]},
+                    "Back": {"value": c.get("back", "")},
+                },
             }
             for i in card_ids
             if (c := by_id.get(int(i))) is not None
         ]
+
+    def find_duplicate(self, front):
+        self._check_reachable()
+        return [
+            int(c.get("note", c["cardId"]))
+            for c in self.cards
+            if c["front"] == front
+        ]
+
+    def update_note_fields(self, note_id, front, back):
+        self._check_reachable()
+        nid = int(note_id)
+        self.field_updates.append((nid, front, back))
+        for c in self.cards:
+            if int(c.get("note", c["cardId"])) == nid:
+                c["front"] = front
+                c["back"] = back
+
+    def set_card_flag(self, card_id, flag):
+        self._check_reachable()
+        cid = int(card_id)
+        value = int(flag)
+        self.flag_updates.append((cid, value))
+        for c in self.cards:
+            if c["cardId"] == cid:
+                c["flags"] = value
 
     def change_deck(self, card_ids, deck):
         self._check_reachable()

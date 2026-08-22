@@ -153,22 +153,22 @@ The expected layout lives in [src/flashcards/formats/default.json](src/flashcard
 
 `scripts/open-ui.sh` starts the UI with absolute paths (no `activate` / `cd` needed). A Desktop app can wrap it so one double-click opens Terminal and the control panel.
 
+The applet must not `do script` the path alone. A new Terminal window runs a login zsh; oh-my-zsh’s “Would you like to update? [Y/n]” reads one character from the TTY and can swallow the leading `/`, so zsh then tries `Users/.../open-ui.sh` and fails. `scripts/open-ui.applescript` prefixes `:;` (harmless if the `/` survives, still valid if one character is eaten) and `exec`s bash without rc files.
+
 ### Rebuild `Flashcards UI.app`
 
 If you move the project or need to recreate the Desktop app:
 
 ```bash
-# 1. Ensure the launcher path in scripts/open-ui.sh matches this machine
+# 1. Ensure the paths in scripts/open-ui.sh and scripts/open-ui.applescript
+#    match this machine
 # 2. Rebuild the app on the Desktop:
 rm -rf ~/Desktop/Flashcards\ UI.app
-
-osacompile -o ~/Desktop/Flashcards\ UI.app -e 'tell application "Terminal"
-	activate
-	do script "/Users/yagizonat/Documents/Projects/productivity-flash-card-manager/scripts/open-ui.sh"
-end tell'
+osacompile -o ~/Desktop/Flashcards\ UI.app \
+  /Users/yagizonat/Documents/Projects/productivity-flash-card-manager/scripts/open-ui.applescript
 ```
 
-Replace the path in `do script` if the repo lives somewhere else. Changing only `open-ui.sh` does **not** require rebuilding the app — the app just runs that script.
+Replace both paths if the repo lives somewhere else. Changing only `open-ui.sh` does **not** require rebuilding the app — the applet just runs that script. Changing how Terminal is invoked does (edit `open-ui.applescript`, then rebuild).
 
 First launch may show a Gatekeeper prompt: right-click the app → **Open** once. Ctrl-C in the Terminal window stops the server.
 

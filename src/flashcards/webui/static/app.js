@@ -8,6 +8,10 @@
     dirty: false,
     busy: false,
     logFilter: "",
+    reviewFilter: "",
+    reviewCards: [],
+    reviewSelectedId: null,
+    reviewOldFront: "",
     pollTimer: null,
   };
 
@@ -105,6 +109,7 @@
       const panel = document.getElementById(tab.dataset.tab);
       if (panel) panel.hidden = !on;
     });
+    if (name === "review") refreshReview();
   }
 
   async function loadConfig() {
@@ -116,6 +121,7 @@
     await refreshDecks();
     await refreshCategories();
     await refreshMigrate();
+    await refreshReview();
     await refreshLogs();
   }
 
@@ -356,6 +362,170 @@
     }
   }
 
+  const CLASSIFY_FLAGS = { 1: "Split", 2: "Prereq", 3: "Rewrite" };
+
+  function isUnclassified(card) {
+    return card.flag !== 1 && card.flag !== 2 && card.flag !== 3;
+  }
+
+  async function refreshReview() {
+    const form = $("#review-form");
+    const down = $("#review-anki-down");
+    try {
+      const data = await api("GET", "/api/review/flags");
+      state.reviewCards = data.cards || [];
+      form.hidden = false;
+      down.hidden = true;
+      const count = data.count || 0;
+      $("#review-count").textContent = String(count);
+      $("#review-tab-count").textContent = String(count);
+      updateReviewFilterLabels();
+      renderReviewList();
+    } catch (e) {
+      form.hidden = true;
+      down.hidden = false;
+      $("#review-anki-down-msg").textContent = e.message;
+      $("#review-tab-count").textContent = "0";
+      $("#review-count").textContent = "0";
+      state.reviewCards = [];
+      state.reviewSelectedId = null;
+      $("#review-editor").hidden = true;
+      updateReviewFilterLabels();
+      syncClassifyButtons();
+    }
+  }
+
+  function updateReviewFilterLabels() {
+    const counts = { all: state.reviewCards.length, 1: 0, 2: 0, 3: 0, unclass: 0 };
+    for (const card of state.reviewCards) {
+      if (card.flag === 1 || card.flag === 2 || card.flag === 3) {
+        counts[card.flag] += 1;
+      } else {
+        counts.unclass += 1;
+      }
+    }
+    const labels = { "": "All", 1: "Split", 2: "Prereq", 3: "Rewrite", unclass: "Unclass." };
+    $$("#review-filters [data-review-filter]").forEach((btn) => {
+      const key = btn.dataset.reviewFilter;
+      const n = key === "" ? counts.all : key === "unclass" ? counts.unclass : counts[Number(key)];
+      btn.textContent = `${labels[key] || key} ${n}`;
+    });
+  }
+
+  function visibleReviewCards() {
+    const filter = state.reviewFilter;
+    if (!filter) return state.reviewCards;
+    if (filter === "unclass") return state.reviewCards.filter(isUnclassified);
+    return state.reviewCards.filter((c) => String(c.flag) === filter);
+  }
+
+  function renderReviewList() {
+    const list = $("#review-list");
+    list.innerHTML = "";
+    const rows = visibleReviewCards();
+    if (!rows.length) {
+      const li = document.createElement("li");
+      li.className = "field__hint";
+      li.style.padding = "8px 12px";
+      li.textContent = state.reviewFilter ? "None in this filter." : "No flagged cards.";
+      list.appendChild(li);
+      syncClassifyButtons();
+      return;
+    }
+    for (const card of rows) {
+      const li = document.createElement("li");
+      li.className = "review-item";
+      if (card.card_id === state.reviewSelectedId) li.classList.add("review-item--selected");
+      li.innerHTML =
+        `<span class="review-item__q"></span>` +
+        `<span class="review-item__meta"></span>`;
+      li.querySelector(".review-item__q").textContent = card.question;
+      li.querySelector(".review-item__meta").textContent =
+        `${card.deck} · ${card.queue_label}` +
+        (card.in_markdown ? "" : " · Anki-only");
+      li.addEventListener("click", () => selectReviewCard(card.card_id));
+      list.appendChild(li);
+    }
+    syncClassifyButtons();
+  }
+
+  function syncClassifyButtons() {
+    const card = state.reviewCards.find((c) => c.card_id === state.reviewSelectedId);
+    $$("#review-classify [data-review-flag]").forEach((btn) => {
+      btn.disabled = !card;
+      const flag = Number(btn.dataset.reviewFlag);
+      btn.setAttribute("aria-pressed", String(Boolean(card) && card.flag === flag));
+    });
+  }
+
+  function selectReviewCard(cardId) {
+    const card = state.reviewCards.find((c) => c.card_id === cardId);
+    if (!card) return;
+    state.reviewSelectedId = cardId;
+    state.reviewOldFront = card.question;
+    $("#review-q").value = card.question;
+    $("#review-a").value = card.answer;
+    $("#review-editor").hidden = false;
+    $("#review-editor-hint").textContent = card.in_markdown
+      ? ""
+      : "Anki-only — save writes Anki, not Markdown.";
+    renderReviewList();
+  }
+
+  async function classifyReviewCard(flag) {
+    const card = state.reviewCards.find((c) => c.card_id === state.reviewSelectedId);
+    if (!card) return;
+    try {
+      await api("POST", "/api/review/classify", {
+        card_id: card.card_id,
+        flag,
+      });
+      card.flag = flag;
+      card.flag_label = CLASSIFY_FLAGS[flag].toLowerCase();
+      updateReviewFilterLabels();
+      renderReviewList();
+    } catch (e) {
+      showBanner("err", "Could not classify card", e.message);
+    }
+  }
+
+  async function saveReviewRewrite() {
+    const card = state.reviewCards.find((c) => c.card_id === state.reviewSelectedId);
+    if (!card) return;
+    const btn = $("#btn-review-save");
+    btn.disabled = true;
+    try {
+      await api("POST", "/api/review/rewrite", {
+        card_id: card.card_id,
+        old_front: state.reviewOldFront || card.question,
+        question: $("#review-q").value,
+        answer: $("#review-a").value,
+      });
+      showBanner("ok", "Card rewritten", $("#review-q").value);
+      state.reviewSelectedId = null;
+      $("#review-editor").hidden = true;
+      await refreshReview();
+    } catch (e) {
+      showBanner("err", "Rewrite failed", e.message);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function clearReviewFlag() {
+    const card = state.reviewCards.find((c) => c.card_id === state.reviewSelectedId);
+    if (!card) return;
+    try {
+      await api("POST", "/api/review/clear-flag", { card_id: card.card_id });
+      showBanner("ok", "Flag cleared", card.question);
+      state.reviewSelectedId = null;
+      $("#review-editor").hidden = true;
+      await refreshReview();
+    } catch (e) {
+      showBanner("err", "Could not clear flag", e.message);
+    }
+  }
+
   function escapeHtml(s) {
     return String(s)
       .replace(/&/g, "&amp;")
@@ -440,6 +610,7 @@
       await refreshLogs();
       await refreshDecks();
       await refreshMigrate();
+      await refreshReview();
     } catch (e) {
       setBusy(false);
       showBanner("err", "Status poll failed", e.message);
@@ -480,6 +651,14 @@
         button: $("#btn-browse-log"),
         kind: "log",
         input: $("#lf"),
+      });
+    });
+
+    $("#btn-browse-tax").addEventListener("click", async () => {
+      await browsePath({
+        button: $("#btn-browse-tax"),
+        kind: "toml",
+        input: $("#tax"),
       });
     });
 
@@ -541,6 +720,23 @@
       $(`#${id}`).addEventListener("change", migSyncButtons);
     });
 
+    $$("#review-filters [data-review-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        $$("#review-filters [data-review-filter]").forEach((b) =>
+          b.setAttribute("aria-pressed", String(b === btn)),
+        );
+        state.reviewFilter = btn.dataset.reviewFilter || "";
+        renderReviewList();
+      });
+    });
+    $$("#review-classify [data-review-flag]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        classifyReviewCard(Number(btn.dataset.reviewFlag));
+      });
+    });
+    $("#btn-review-save").addEventListener("click", () => saveReviewRewrite());
+    $("#btn-review-clear").addEventListener("click", () => clearReviewFlag());
+
     $("#cat-add-form").addEventListener("submit", async (ev) => {
       ev.preventDefault();
       const name = $("#cat-new").value.trim();
@@ -564,9 +760,9 @@
       });
     });
 
-    $$(".segmented__btn").forEach((btn) => {
+    $$("#logs .segmented__btn").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        $$(".segmented__btn").forEach((b) =>
+        $$("#logs .segmented__btn").forEach((b) =>
           b.setAttribute("aria-pressed", String(b === btn)),
         );
         state.logFilter = btn.dataset.filter || "";

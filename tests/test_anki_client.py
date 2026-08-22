@@ -50,6 +50,34 @@ def test_change_deck_sends_one_batch():
     assert all(isinstance(i, int) for i in client.calls[0][1]["cards"])
 
 
+def test_update_note_fields_keeps_id_numeric():
+    client = RecordingClient()
+    client.update_note_fields(1514547547030, "new Q", "new A")
+    assert client.calls == [
+        ("updateNoteFields", {
+            "note": {
+                "id": 1514547547030,
+                "fields": {"Front": "new Q", "Back": "new A"},
+            },
+        }),
+    ]
+    assert isinstance(client.calls[0][1]["note"]["id"], int)
+
+
+def test_set_card_flag_sends_numeric_card_and_value():
+    client = RecordingClient()
+    client.set_card_flag(1498938915662, 0)
+    assert client.calls == [
+        ("setSpecificValueOfCard", {
+            "card": 1498938915662,
+            "keys": ["flags"],
+            "newValues": [0],
+        }),
+    ]
+    assert isinstance(client.calls[0][1]["card"], int)
+    assert isinstance(client.calls[0][1]["newValues"][0], int)
+
+
 SE_CARDS = [
     {"cardId": 1, "front": "What is a branch?", "deck": "Software Engineering",
      "queue": 2, "type": 2, "tags": ["Git"]},
@@ -84,11 +112,42 @@ def test_fake_cards_info_shape_matches_ankiconnect():
     infos = client.cards_info([1])
     assert infos == [{
         "cardId": 1,
+        "note": 1,
         "deckName": "Software Engineering",
         "queue": 2,
         "type": 2,
-        "fields": {"Front": {"value": "What is a branch?"}},
+        "flags": 0,
+        "fields": {
+            "Front": {"value": "What is a branch?"},
+            "Back": {"value": ""},
+        },
     }]
+
+
+def test_fake_find_cards_filters_by_flag():
+    client = FakeAnkiClient(cards=[
+        {"cardId": 1, "front": "red", "deck": "D", "queue": 2, "type": 2,
+         "flags": 1, "note": 10, "back": "a"},
+        {"cardId": 2, "front": "clear", "deck": "D", "queue": 2, "type": 2,
+         "flags": 0, "note": 20, "back": "b"},
+        {"cardId": 3, "front": "green", "deck": "D", "queue": 0, "type": 0,
+         "flags": 3, "note": 30, "back": "c"},
+    ])
+    assert client.find_cards("flag:1") == [1]
+    assert client.find_cards("-flag:0") == [1, 3]
+    assert client.find_cards("flag:3") == [3]
+
+
+def test_fake_update_note_fields_and_set_flag():
+    client = fake_with_cards()
+    client.update_note_fields(1, "rewritten Q", "rewritten A")
+    client.set_card_flag(1, 0)
+    info = client.cards_info([1])[0]
+    assert info["fields"]["Front"]["value"] == "rewritten Q"
+    assert info["fields"]["Back"]["value"] == "rewritten A"
+    assert info["flags"] == 0
+    assert client.field_updates == [(1, "rewritten Q", "rewritten A")]
+    assert client.flag_updates == [(1, 0)]
 
 
 def test_fake_change_deck_moves_and_records():
@@ -109,3 +168,7 @@ def test_fake_unreachable_raises_everywhere():
         client.cards_info([1])
     with pytest.raises(AnkiConnectError):
         client.change_deck([1], "X")
+    with pytest.raises(AnkiConnectError):
+        client.update_note_fields(1, "q", "a")
+    with pytest.raises(AnkiConnectError):
+        client.set_card_flag(1, 0)

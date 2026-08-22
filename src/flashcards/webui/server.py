@@ -55,6 +55,14 @@ from flashcards.personal_repo import (
     commit_and_push_if_repo,
     pull_if_repo,
 )
+from flashcards.review import (
+    ReviewError,
+    FLAG_LABELS,
+    classify_flag,
+    clear_flag,
+    fetch_flagged,
+    rewrite_card,
+)
 from flashcards.sync import run_sync
 from flashcards.taxonomy import load_taxonomy
 
@@ -344,6 +352,8 @@ def create_server(
                     if default is None:
                         if kind == "log":
                             default = config.log_file or None
+                        elif kind == "toml":
+                            default = config.taxonomy_file or None
                         elif config.source_file:
                             default = config.source_file
                     try:
@@ -569,6 +579,128 @@ def create_server(
                         "rewritten": result.rewritten,
                         "plan": _plan_payload(plan),
                         "decks": _decks_payload(config, taxonomy),
+                    })
+                    return
+
+                if method == "GET" and path == "/api/review/flags":
+                    config = ctx.load()
+                    try:
+                        source = resolve_source(None, config)
+                        cards, _, _ = parse_file(source)
+                        client = AnkiClient(config.anki_connect_url)
+                        rows = fetch_flagged(client, cards)
+                    except (ConfigError, SettingsError) as e:
+                        self._json_error(400, str(e))
+                        return
+                    except AnkiConnectError as e:
+                        self._json_error(
+                            502, f"{e} Use Start Anki, then retry.")
+                        return
+                    self._send(200, {
+                        "count": len(rows),
+                        "cards": [r.to_dict() for r in rows],
+                    })
+                    return
+
+                if method == "POST" and path == "/api/review/rewrite":
+                    assert body is not None
+                    try:
+                        card_id = int(body.get("card_id"))
+                    except (TypeError, ValueError):
+                        self._json_error(400, "card_id is required.")
+                        return
+                    old_front = str(body.get("old_front") or "")
+                    question = str(body.get("question") or "")
+                    answer = str(body.get("answer") or "")
+                    if not old_front:
+                        self._json_error(400, "old_front is required.")
+                        return
+                    config = ctx.load()
+                    with ctx.run.lock:
+                        if ctx.run.busy:
+                            self._json_error(
+                                409, "A run job is busy — retry when it finishes.")
+                            return
+                    try:
+                        pull_if_repo(_personal_dir(config))
+                        source = resolve_source(None, config)
+                        cards, _, lines = parse_file(source)
+                        client = AnkiClient(config.anki_connect_url)
+                        result, _ = rewrite_card(
+                            cards, lines, client, source,
+                            card_id=card_id, old_front=old_front,
+                            question=question, answer=answer,
+                        )
+                        if result.in_markdown:
+                            commit_and_push_if_repo(
+                                _personal_dir(config),
+                                f"flashcards review: rewrite {result.question!r}",
+                            )
+                    except (ReviewError, ValueError, ConfigError, SettingsError) as e:
+                        self._json_error(400, str(e))
+                        return
+                    except AnkiConnectError as e:
+                        self._json_error(502, str(e))
+                        return
+                    except PersonalRepoError as e:
+                        self._json_error(409, str(e))
+                        return
+                    self._send(200, {
+                        "note_id": result.note_id,
+                        "in_markdown": result.in_markdown,
+                        "question": result.question,
+                    })
+                    return
+
+                if method == "POST" and path == "/api/review/clear-flag":
+                    assert body is not None
+                    try:
+                        card_id = int(body.get("card_id"))
+                    except (TypeError, ValueError):
+                        self._json_error(400, "card_id is required.")
+                        return
+                    config = ctx.load()
+                    with ctx.run.lock:
+                        if ctx.run.busy:
+                            self._json_error(
+                                409, "A run job is busy — retry when it finishes.")
+                            return
+                    try:
+                        client = AnkiClient(config.anki_connect_url)
+                        clear_flag(client, card_id)
+                    except AnkiConnectError as e:
+                        self._json_error(502, str(e))
+                        return
+                    self._send(200, {"cleared": True, "card_id": card_id})
+                    return
+
+                if method == "POST" and path == "/api/review/classify":
+                    assert body is not None
+                    try:
+                        card_id = int(body.get("card_id"))
+                        flag = int(body.get("flag"))
+                    except (TypeError, ValueError):
+                        self._json_error(400, "card_id and flag are required.")
+                        return
+                    config = ctx.load()
+                    with ctx.run.lock:
+                        if ctx.run.busy:
+                            self._json_error(
+                                409, "A run job is busy — retry when it finishes.")
+                            return
+                    try:
+                        client = AnkiClient(config.anki_connect_url)
+                        classify_flag(client, card_id, flag)
+                    except ReviewError as e:
+                        self._json_error(400, str(e))
+                        return
+                    except AnkiConnectError as e:
+                        self._json_error(502, str(e))
+                        return
+                    self._send(200, {
+                        "card_id": card_id,
+                        "flag": flag,
+                        "flag_label": FLAG_LABELS[flag],
                     })
                     return
 

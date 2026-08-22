@@ -42,6 +42,7 @@ def declaration(body: str, name: str) -> str:
 def test_config_panel_has_taxonomy_fields():
     assert 'id="tax"' in INDEX, "config panel needs a taxonomy_file input"
     assert 'id="unkcat"' in INDEX, "config panel needs an unknown_category select"
+    assert 'id="btn-browse-tax"' in INDEX, "taxonomy_file needs a Browse… button"
 
 
 def test_decks_panel_has_proposed_and_categories_sections():
@@ -109,8 +110,9 @@ def test_every_run_button_names_a_command_the_server_accepts():
 
 
 def test_only_the_selected_tab_panel_starts_visible():
-    sections = re.findall(r'<section[^>]*\bid="(config|decks|logs)"[^>]*>', INDEX)
-    assert set(sections) == {"config", "decks", "logs"}
+    sections = re.findall(
+        r'<section[^>]*\bid="(config|decks|review|logs)"[^>]*>', INDEX)
+    assert set(sections) == {"config", "decks", "review", "logs"}
 
     visible = [
         sid
@@ -147,6 +149,11 @@ def test_app_js_calls_the_migrate_endpoints():
     assert "/api/migrate/apply" in JS
 
 
+def test_app_js_picks_toml_for_taxonomy_browse():
+    assert "btn-browse-tax" in JS
+    assert 'kind: "toml"' in JS
+
+
 def test_anki_down_state_offers_start_anki():
     """With Anki unreachable the form is useless — the down-state block must
     offer the existing start-anki run instead of a dead pair of selects."""
@@ -169,3 +176,44 @@ def test_run_completion_refreshes_migrate_dropdowns():
     body = re.search(r"async function pollStatus\(\)\s*\{(.*?)\n  \}", JS, re.DOTALL)
     assert body is not None
     assert "refreshMigrate(" in body.group(1)
+
+
+# ----------------------------------------------------- review tab (flagged cards)
+
+def test_review_tab_and_panel_exist():
+    assert 'data-tab="review"' in INDEX
+    assert 'id="review"' in INDEX
+    assert 'id="btn-review-save"' in INDEX
+    assert 'id="btn-review-clear"' in INDEX
+    assert 'id="review-q"' in INDEX
+    assert 'id="review-a"' in INDEX
+    assert 'id="review-list"' in INDEX
+    assert 'id="review-filters"' in INDEX
+    assert 'data-review-filter="unclass"' in INDEX
+    assert 'id="review-classify"' in INDEX
+    assert 'id="btn-review-split"' in INDEX
+    assert 'id="btn-review-prereq"' in INDEX
+    assert 'id="btn-review-rewrite"' in INDEX
+
+
+def test_review_anki_down_offers_start_anki():
+    tag = re.search(r'<div[^>]*\bid="review-anki-down"[^>]*>', INDEX)
+    assert tag is not None
+    assert "hidden" in tag.group(0)
+    block = re.search(r'<div[^>]*\bid="review-anki-down".*?</div>', INDEX, re.DOTALL)
+    assert 'data-run="start-anki"' in block.group(0)
+
+
+def test_app_js_calls_the_review_endpoints():
+    assert "/api/review/flags" in JS
+    assert "/api/review/rewrite" in JS
+    assert "/api/review/clear-flag" in JS
+    assert "/api/review/classify" in JS
+    assert "reviewFilter" in JS
+    assert "data-review-filter" in INDEX
+
+
+def test_run_completion_refreshes_review_list():
+    body = re.search(r"async function pollStatus\(\)\s*\{(.*?)\n  \}", JS, re.DOTALL)
+    assert body is not None
+    assert "refreshReview(" in body.group(1)

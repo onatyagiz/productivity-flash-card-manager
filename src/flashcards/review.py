@@ -1,0 +1,160 @@
+"""Flagged-card review: join Anki flags to Markdown and rewrite in place.
+
+Stage 1 is manual Q/A editing. Splits, prereqs, and LLM proposals are stage 2.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+from .anki import AnkiClient
+from .deck_migration import QUEUE_LABELS
+from .models import Card
+from .writeback import set_qa, write_file_atomic
+
+FLAG_QUERY = "-flag:0"
+
+FLAG_LABELS = {
+    1: "split",
+    2: "prereq",
+    3: "rewrite",
+}
+
+CLASSIFY_FLAGS = frozenset(FLAG_LABELS)
+
+
+class ReviewError(Exception):
+    """User-fixable problem with a review request."""
+
+
+@dataclass
+class FlaggedCard:
+    card_id: int
+    note_id: int
+    flag: int
+    question: str
+    answer: str
+    deck: str
+    queue: int
+    in_markdown: bool
+
+    @property
+    def queue_label(self) -> str:
+        return QUEUE_LABELS.get(self.queue, "other")
+
+    @property
+    def flag_label(self) -> str:
+        return FLAG_LABELS.get(self.flag, "reserved")
+
+    def to_dict(self) -> dict:
+        return {
+            "card_id": self.card_id,
+            "note_id": self.note_id,
+            "flag": self.flag,
+            "flag_label": self.flag_label,
+            "question": self.question,
+            "answer": self.answer,
+            "deck": self.deck,
+            "queue": self.queue,
+            "queue_label": self.queue_label,
+            "in_markdown": self.in_markdown,
+        }
+
+
+@dataclass
+class RewriteResult:
+    note_id: int
+    in_markdown: bool
+    question: str
+
+
+def _field(info: dict, name: str) -> str:
+    fields = info.get("fields") or {}
+    value = fields.get(name) or {}
+    if isinstance(value, dict):
+        return str(value.get("value", ""))
+    return str(value)
+
+
+def list_flagged(md_cards: list[Card], anki_infos: list[dict]) -> list[FlaggedCard]:
+    """Join Anki flagged cards to Markdown blocks on the Front / question."""
+    by_question = {c.question: c for c in md_cards}
+    rows: list[FlaggedCard] = []
+    for info in anki_infos:
+        front = _field(info, "Front")
+        md = by_question.get(front)
+        rows.append(FlaggedCard(
+            card_id=int(info["cardId"]),
+            note_id=int(info.get("note") or 0),
+            flag=int(info.get("flags") or 0),
+            question=md.question if md is not None else front,
+            answer=md.answer if md is not None else _field(info, "Back"),
+            deck=str(info.get("deckName") or (md.deck if md else "")),
+            queue=int(info.get("queue") or 0),
+            in_markdown=md is not None,
+        ))
+    return rows
+
+
+def fetch_flagged(client: AnkiClient, md_cards: list[Card]) -> list[FlaggedCard]:
+    ids = client.find_cards(FLAG_QUERY)
+    if not ids:
+        return []
+    return list_flagged(md_cards, client.cards_info(ids))
+
+
+def _resolve_note_id(client: AnkiClient, old_front: str) -> int:
+    note_ids = client.find_duplicate(old_front)
+    if not note_ids:
+        raise ReviewError(
+            f"No Anki note with Front {old_front!r} — resolve before rewriting."
+        )
+    if len(note_ids) > 1:
+        raise ReviewError(
+            f"Front {old_front!r} matches {len(note_ids)} Anki notes; "
+            "refusing to guess."
+        )
+    return int(note_ids[0])
+
+
+def rewrite_card(
+    md_cards: list[Card],
+    lines: list[str],
+    client: AnkiClient,
+    path: Path,
+    *,
+    card_id: int,
+    old_front: str,
+    question: str,
+    answer: str,
+) -> tuple[RewriteResult, list[str]]:
+    """Rewrite Q/A in Markdown (when matched) then Anki; clear the flag.
+
+    Resolves the note id from ``old_front`` *before* mutating either side.
+    Orphans (no Markdown block) update Anki only.
+    """
+    note_id = _resolve_note_id(client, old_front)
+    md_card = next((c for c in md_cards if c.question == old_front), None)
+    in_markdown = md_card is not None
+    if md_card is not None:
+        lines = set_qa(lines, md_card, question, answer)
+        write_file_atomic(path, lines)
+
+    client.update_note_fields(note_id, question, answer)
+    client.set_card_flag(int(card_id), 0)
+    return RewriteResult(note_id=note_id, in_markdown=in_markdown,
+                         question=question), lines
+
+
+def classify_flag(client: AnkiClient, card_id: int, flag: int) -> None:
+    """Set the Anki flag to a triage class (1 split / 2 prereq / 3 rewrite)."""
+    if flag not in CLASSIFY_FLAGS:
+        raise ReviewError(
+            f"flag must be 1 (split), 2 (prereq), or 3 (rewrite); got {flag!r}."
+        )
+    client.set_card_flag(int(card_id), int(flag))
+
+
+def clear_flag(client: AnkiClient, card_id: int) -> None:
+    client.set_card_flag(int(card_id), 0)

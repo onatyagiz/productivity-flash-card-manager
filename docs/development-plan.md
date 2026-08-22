@@ -2,7 +2,7 @@
 
 Consolidated roadmap for the flashcards tool: every open idea, a difficulty
 call for each, the manual tests that de-risk the uncertain ones, and the
-decisions still open. Updated 2026-08-12.
+decisions still open. Updated 2026-08-22.
 
 Shipped so far:
 
@@ -16,6 +16,13 @@ Shipped so far:
   design section records the Anki scheduling research: `changeDeck`
   preserves all scheduling state; per-card FSRS data is not API-reachable;
   retention is per-preset; the collection still runs SM-2.
+- **2026-08-22 — data repair, taxonomy Browse…, flagged-card Review tab
+  (stage 1).** Removed the `test 1 2?` Markdown block (`flashcards check`
+  → 210 cards); Anki had no matching note, so `deleteNotes` was a no-op.
+  Config panel `taxonomy_file` now has a Browse… button (`kind: "toml"`).
+  Review tab lists Anki flags 1–7, joins on Front, and saves Q/A via
+  `writeback.set_qa` + `updateNoteFields` + flag clear. D2: Q/A editor
+  only. D3: `set_qa` lives in `writeback.py`.
 
 ## At a glance
 
@@ -25,56 +32,44 @@ multi-day; a format/architecture change with data migration.
 
 | # | Item                                       | Difficulty        | Blocked by |
 |---|--------------------------------------------|-------------------|------------|
-| 1 | `new-concepts.md` data repair              | S                 | — |
-| 2 | Browse… button for `taxonomy_file`         | S                 | — |
-| 3 | Flagged-card review — stage 1 (manual)     | M                 | — (spec ready) |
-| 4 | Flagged-card review — stage 2 (LLM)        | M+                | #3; decision D1 |
+| 4 | Flagged-card review — stage 2 (LLM)        | M+                | decision D1 |
 | 5 | Chat capture from claude.ai ("Cowork job") | M code + unknowns | tests T1–T7; decision D4 |
 | 6 | Subdeck hierarchy                          | L                 | — (do before #7) |
 | 7 | Card priority tiers                        | M–L               | #6; decision D8 |
 
-Suggested order: 1 and 2 as warm-ups; 3 next (its spec is done); run the
-T-checks for 5 in parallel — they are app checks on the phone/Mac, no
-coding; then pick 4 or 5. 6 and 7 stay parked until card volume makes
-them worth it.
+Suggested order: run the T-checks for 5 in parallel — they are app checks
+on the phone/Mac, no coding; then pick 4 or 5. 6 and 7 stay parked until
+card volume makes them worth it.
 
-## 1. `new-concepts.md` data repair (S)
+## 1. `new-concepts.md` data repair (S) — done 2026-08-22
 
-State re-verified 2026-08-12 — two findings from the earlier review have
-since resolved themselves: the two 2026-08-05 distillation cards now carry
-`Deck: AI/ML` and Imported dates, and the AI / Machine Learning category
-merge shipped with M6. Still open:
+Removed the `test 1 2?` / `3-4` Markdown block; inserted the missing blank
+line before "What is a quadratic function?"; collapsed the leftover double
+blank. `flashcards check` reports `parsed=210 pending=0 errors=0`. Anki
+lookup (`Front:test 1 2?`, English deck, `3-4`) found no note — nothing to
+`deleteNotes`. D7 field-order normalisation was skipped (still open).
 
-- **Delete the test card** (`test 1 2?` / `3-4`). It was imported on
-  2026-08-04, so it also exists as an Anki note in the English deck:
-  remove the Markdown block *and* `deleteNotes` the Anki note (one-off
-  manual action; resolve and confirm the note id before deleting).
-- **Cosmetic tidy** — no parse impact: the parser splits blocks at
-  `**Q:**` lines, not blank lines, and reads metadata keys in any order.
-  Add the missing blank line before "What is a quadratic function?"
-  (~line 639); collapse the double blank line left around the test card;
-  optionally normalise metadata order to Category / Deck / Added /
-  Imported (early cards use Category / Added / Deck — see D7).
+## 2. Browse… button for `taxonomy_file` (S) — done 2026-08-22
 
-## 2. Browse… button for `taxonomy_file` (S)
+Config panel Taxonomy file matches Source / Log: Browse… calls
+`/api/pick-file` with `kind: "toml"` (existing-file dialog). Default folder
+is the configured `taxonomy_file`.
 
-The config panel's `taxonomy_file` field is a bare text input, unlike
-Source file and Log file which get a native file picker. Reuse the
-`/api/pick-file` endpoint (new `kind: "toml"` filter) and the existing
-`browsePath` helper in `app.js`.
-
-## 3–4. Flagged-card review & repair (M, then M+)
+## 3–4. Flagged-card review & repair (M done, then M+)
 
 Triage bad cards during Anki review with flag colors (red = split,
 orange = needs prereqs, green = rewrite in place), then repair them from
 a new web-UI Review tab. Spec:
 `docs/superpowers/specs/2026-08-12-flagged-card-review-design.md`.
 
-- **Stage 1 (M)** — Review tab with per-color filters and a manual Q/A
-  editor; `updateNoteFields` keeps scheduling intact. The only genuinely
-  new machinery is block-level Q/A rewriting in `writeback` (multi-line
-  answers); the tab, endpoints, and busy-lock discipline mirror the
-  migrate patterns. Milestone plan to be written when scheduled.
+- **Stage 1 (M) — done 2026-08-22.** Review tab lists flagged cards with
+  All / Split / Prereq / Rewrite / Unclass. filters. Split / Prereq /
+  Rewrite under the list classify the selected card
+  (`POST /api/review/classify`, Anki flags 1/2/3). Manual Q/A editor;
+  `updateNoteFields` keeps scheduling intact. Block-level Q/A rewriting
+  is `writeback.set_qa`. Other endpoints: `GET /api/review/flags`,
+  `POST /api/review/rewrite`, `POST /api/review/clear-flag`.
+  Splitting/prereq authoring stays manual until stage 2.
 - **Stage 2 (M+)** — LLM (Large Language Model) proposals for
   splits/rewrites driven by user guidance; editable drafts; accept writes
   Markdown first, then Anki. Adds the pipeline's first delete path
@@ -200,10 +195,10 @@ are out for now — run the harvest as a manual weekly session either way.
   separate from the Claude subscription) vs `claude -p` subprocess
   (subscription auth, no dependency, slower, schema enforced only by
   prompt). Spec §7.
-- **D2** Stage-1 editor fields: Q/A only (recommended) or Category/Deck
-  too. Spec §7.
-- **D3** Where block-level `set_qa` rewriting lives (`writeback.py` vs a
-  new module) — decide at stage-1 planning time.
+- **D2** *(decided 2026-08-22)* Stage-1 editor is Q/A only. Category/Deck
+  edits stay on the Decks tab / validator.
+- **D3** *(decided 2026-08-22)* `set_qa` lives in `writeback.py` beside
+  `set_imported` / `set_deck`.
 - **D4** Chat-capture transport: Drive inbox (A) vs git-repo inbox (B) —
   decide after T1–T7.
 - **D5** Harvest cadence and trigger: manual weekly session vs scheduled

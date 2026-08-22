@@ -11,6 +11,8 @@ from .models import Card
 
 IMPORTED_RE = re.compile(r"^(\*\s+\*\*Imported:\*\*)\s*.*$")
 DECK_RE = re.compile(r"^(\*\s+\*\*Deck:\*\*)\s*.*$")
+A_LINE_RE = re.compile(r"^\*\*A:\*\*")
+META_LINE_RE = re.compile(r"^\*\s+\*\*")
 
 
 def set_imported(lines: list[str], card: Card, date: str) -> list[str]:
@@ -54,6 +56,44 @@ def set_deck(lines: list[str], card: Card, deck: str) -> list[str]:
 
     new_lines.insert(card.block_end, f"* **Deck:** {deck}\n")
     return new_lines
+
+
+def set_qa(lines: list[str], card: Card, question: str, answer: str) -> list[str]:
+    """Return a new line list with the card's Q/A rewritten in place.
+
+    Replaces the ``**Q:**`` line and the answer region (the ``**A:**`` line
+    plus continuations up to the first metadata line). Neighbour blocks are
+    left byte-identical. Multi-line answers are written as continuation
+    lines the parser already joins.
+    """
+    question = question.strip()
+    answer_parts = [p.strip() for p in answer.splitlines() if p.strip()]
+    if not question:
+        raise ValueError("question must be non-empty")
+    if not answer_parts:
+        raise ValueError("answer must be non-empty")
+
+    start, end = card.block_start, card.block_end
+    a_idx = None
+    meta_idx = None
+    for i in range(start, end):
+        stripped = lines[i].rstrip("\n")
+        if a_idx is None and A_LINE_RE.match(stripped):
+            a_idx = i
+        elif a_idx is not None and META_LINE_RE.match(stripped):
+            meta_idx = i
+            break
+
+    if a_idx is None:
+        raise ValueError("card block has no **A:** line")
+
+    eol = "\n" if lines[start].endswith("\n") else ""
+    q_line = f"**Q:** {question}{eol}"
+    a_lines = [f"**A:** {answer_parts[0]}{eol}"]
+    a_lines.extend(f"{part}{eol}" for part in answer_parts[1:])
+
+    tail_start = meta_idx if meta_idx is not None else end
+    return lines[:start] + [q_line] + a_lines + lines[tail_start:]
 
 
 def write_file_atomic(path: Path, lines: list[str]) -> None:
