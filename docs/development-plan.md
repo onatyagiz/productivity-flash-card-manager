@@ -37,6 +37,21 @@ Shipped so far:
   (`POST /api/review/propose`, read-only until Save rewrite); the prompt
   embeds the card-quality contract (self-contained, acronyms expanded,
   `(Reminder: …)` prefix, one idea, plain text).
+- **2026-08-22 — Review stage 2, M3+M4: LLM prereq/split drafts + the
+  first delete path.** Propose follows the card's classification
+  (`kind` on `/api/review/propose`); prereq/split return editable
+  new-card drafts (Category/Deck inherited from the original, never
+  LLM-chosen) in a drafts panel with add/remove and a
+  complete-fields-only Accept. `POST /api/review/accept-prereqs`
+  appends canonical pending blocks (`writeback.append_cards`) and
+  clears the flag — sync imports them with dedupe + taxonomy gating.
+  `POST /api/review/accept-split` resolves the note id first, removes
+  the original block + appends replacements in one atomic write
+  (`writeback.delete_block`), then `AnkiClient.delete_notes` strictly
+  last, behind a UI confirm; orphans skip the Markdown removal.
+  `FlaggedCard` gained `category`. That completes the flagged-card
+  review feature; only stage-2 LLM authoring *quality* tuning remains
+  ad hoc.
 
 ## At a glance
 
@@ -46,66 +61,15 @@ multi-day; a format/architecture change with data migration.
 
 | # | Item                                        | Difficulty        | Blocked by |
 |---|---------------------------------------------|-------------------|------------|
-| 1 | Flagged-card review — stage 2 rest (M3+M4)  | M                 | — (planned below) |
-| 2 | Chat capture from claude.ai ("Cowork job")  | M code + unknowns | tests T1–T7; decision D4 |
-| 3 | Subdeck hierarchy                           | L                 | — (do before #4) |
-| 4 | Card priority tiers                         | M–L               | #3; decision D8 |
+| 1 | Chat capture from claude.ai ("Cowork job")  | M code + unknowns | tests T1–T7; decision D4 |
+| 2 | Subdeck hierarchy                           | L                 | — (do before #3) |
+| 3 | Card priority tiers                         | M–L               | #2; decision D8 |
 
-Suggested order: run the T-checks for #2 in parallel — they are app
-checks on the phone/Mac, no coding; then pick #1 or #2. #3 and #4 stay
-parked until card volume makes them worth it.
+Suggested order: run the T-checks for #1 first — they are app checks on
+the phone/Mac, no coding — then build #1. #2 and #3 stay parked until
+card volume makes them worth it.
 
-## 1. Flagged-card review — stage 2 remainder: M3 + M4 (M)
-
-Stage 1 (filters, classify, manual rewrite) and stage-2 M1+M2 (LLM
-provider layer, rewrite proposals) are live — see "Shipped so far".
-Spec: `docs/superpowers/specs/2026-08-12-flagged-card-review-design.md`.
-What's left is LLM-drafted *new* cards. Detailed plan (2026-08-22, built
-on branch `review-prereq-split`):
-
-**Proposals.** `POST /api/review/propose` gains a `kind` field
-(`rewrite` default | `prereq` | `split`), and the Propose button's
-label/behaviour follows the selected card's classification. For
-prereq/split the LLM returns `{"cards": [{"question", "answer"}, …]}`
-— at least 1 card for prereq, at least 2 for split — via kind-specific
-system prompts that embed the same card-quality contract as rewrite.
-Category and Deck are **not** LLM-chosen: drafts inherit the original
-card's values (blank for Anki-only orphans) and stay editable.
-
-**Drafts panel.** Proposing prereq/split fills an editable panel under
-the editor: per draft, Q/A textareas, a category input, an
-approved-deck select, and a remove button; plus "Add card". Accept
-stays disabled until every draft has a non-empty question, answer,
-category, and deck. Cancel discards; selecting another card resets.
-
-**Accept paths** — both behind the run busy-lock, with pull-before and
-commit-after like the rewrite endpoint:
-
-- **M3 — `POST /api/review/accept-prereqs`** `{card_id, cards}`:
-  `writeback.append_cards` appends canonical pending blocks (Q / A /
-  Category / Deck / Added = today / empty Imported) in one atomic
-  write, then the original card's flag is cleared. The original card
-  stays. The normal sync later imports the pending blocks with its
-  usual dedupe and taxonomy gating.
-- **M4 — `POST /api/review/accept-split`** `{card_id, old_front,
-  cards}`: resolve the Anki note id from `old_front` *before* touching
-  anything; one atomic Markdown write removes the original block
-  (`writeback.delete_block`) and appends the replacements; then — and
-  strictly last — `AnkiClient.delete_notes`, the pipeline's first
-  delete path, behind an explicit confirm dialog in the UI. Anki-only
-  orphans skip the Markdown deletion but still get replacements
-  appended and the note deleted.
-
-**New machinery.** `writeback.append_cards` / `delete_block` (blank-line
-hygiene: single separators, no double blanks after a deletion);
-`AnkiClient.delete_notes` (+ FakeAnkiClient support);
-`review.propose_cards` / `accept_prereqs` / `accept_split`;
-`FlaggedCard` gains `category` so drafts can inherit it.
-
-Order: M3 ships and is user-tested before M4 — M3 is append-only, M4
-carries the delete risk. Tests first throughout.
-
-## 2. Chat capture from claude.ai — the "Cowork job" (M code + unknowns)
+## 1. Chat capture from claude.ai — the "Cowork job" (M code + unknowns)
 
 **Goal**: harvest concept flashcards from past claude.ai conversations
 (mobile included) into the Markdown master file. One architectural
@@ -165,7 +129,7 @@ pending blocks, archive the processed batch — after which the normal
 sync imports them. Plus a harvest prompt / project instruction on the
 claude.ai side.
 
-## 3. Subdeck hierarchy (L)
+## 2. Subdeck hierarchy (L)
 
 The card carries a single field (`Deck: Software Engineering::Git`)
 subsuming Category; `taxonomy.toml` becomes a tree of allowed paths;
@@ -175,7 +139,7 @@ scheduling), plus parser, validator, writeback, and docs changes. The L
 is the format change rippling through every layer, not any single hard
 piece. From the taxonomy spec §7.
 
-## 4. Card priority tiers (M–L, after #3)
+## 3. Card priority tiers (M–L, after #2)
 
 `Priority:` field (`core` | `useful` | `nice-to-know`) assigned at
 creation; drives FSRS (Free Spaced Repetition Scheduler) retention tiers
@@ -183,7 +147,7 @@ per deck preset and banded new-card introduction order. Deliberately
 deferred: priority-based suspension and prerequisite (`depends-on`)
 gating. Constraints from the 2026-08-08 research: retention is
 per-preset (= per deck), so per-card tiers require subdeck-per-tier
-(hence after #3); FSRS must first be enabled manually in Anki (D8); the
+(hence after #2); FSRS must first be enabled manually in Anki (D8); the
 only new-card reposition path is a guarded `setSpecificValueOfCard`
 raw-column write.
 
@@ -224,9 +188,9 @@ are out for now — run the harvest as a manual weekly session either way.
 - **D5** Harvest cadence and trigger: manual weekly session vs scheduled
   task — scheduled is doubtful today (approval taps; T5/T6 bugs).
 - **D6** Inbox-merge dedupe rule: exact-question match vs fuzzier —
-  decide at item-2 design time.
+  decide at item-1 design time.
 - **D7** Whether Category / Deck / Added / Imported becomes the enforced
   canonical field order, or order stays free (the parser is
   order-tolerant; today the drift is purely cosmetic).
 - **D8** When to flip the collection from SM-2 to FSRS — a manual,
-  collection-level toggle, not API-reachable; prerequisite for #4.
+  collection-level toggle, not API-reachable; prerequisite for #3.

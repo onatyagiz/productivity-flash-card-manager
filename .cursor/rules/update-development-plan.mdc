@@ -1,0 +1,30 @@
+---
+description: Keep docs/development-plan.md in sync when shipping work
+alwaysApply: true
+---
+
+# Update the development plan when shipping
+
+When the user asks to **commit** work in this repo (e.g. "commit and
+push", "commit push and delete the branch"), and the changes implement
+something the development plan lists as open, update
+`docs/development-plan.md` **before committing**, in the same commit:
+
+1. Add one concise entry to **Shipped so far** (date + what shipped +
+   key decisions resolved). Compress; don't paste the whole design.
+2. **Delete** the now-implemented sections, milestones, and design
+   text from the plan body. The plan lists only open work.
+3. Renumber the remaining items and fix every cross-reference
+   (`#N` in the At-a-glance table and prose, `item-N` in decisions,
+   "after #N" qualifiers).
+4. Remove decisions that are now decided-and-shipped from
+   **Open decisions**; the Shipped entry records the outcome.
+5. Refresh the "Updated YYYY-MM-DD" line at the top.
+
+Skip all of this when the commit contains no plan-relevant work
+(pure docs tweaks, config, or the plan update itself).
+
+For the "delete the branch" flow, the established sequence is: update
+plan → commit on the feature branch → `git checkout main` →
+`git merge --ff-only <branch>` → `git push origin main` →
+`git branch -d <branch>`.
