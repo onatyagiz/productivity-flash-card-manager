@@ -5,3 +5,13 @@ build/
 .pytest_cache/
 *.csv
 .playwright-mcp/
+
+# Added by claude-project-template v0.1-18-ga7638fb
+.env.local
+.env.*.local
+.claude/settings.local.json
+.loop/
+.claude/worktrees/
+logs/
+*.pyc
+.DS_Store
