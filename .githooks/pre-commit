@@ -1,0 +1,24 @@
+#!/bin/sh
+# Checks the feature files and the generated index, then runs the project's test command,
+# before every commit, and refuses the commit if either fails.
+# The command has one home: the line "Run the tests: `...`" in CLAUDE.md, Stack. While that
+# line says OPEN, the project is in scoping, there is no test command yet, and the commit goes through.
+# The scaffold enables this folder as the hooks path. Never bypass it with --no-verify.
+# Fix the tests or the code instead.
+
+ROOT=$(git rev-parse --show-toplevel)
+INDEX="$ROOT/.claude/skills/features/index.py"
+if [ -f "$INDEX" ] && ! python3 "$INDEX" --check; then
+  echo "pre-commit: fix the feature file named above, or run python3 .claude/skills/features/index.py and stage docs/tasks.md. Commit refused." >&2
+  exit 1
+fi
+TEST=$(sed -n 's/^Run the tests: `\(.*\)`[[:space:]]*$/\1/p' "$ROOT/CLAUDE.md" | head -n 1)
+if [ -z "$TEST" ]; then
+  echo "pre-commit: no test command in CLAUDE.md, Stack, yet. Nothing to run."
+  exit 0
+fi
+echo "pre-commit: running $TEST"
+if ! (cd "$ROOT" && sh -c "$TEST"); then
+  echo "pre-commit: tests failed, commit refused." >&2
+  exit 1
+fi

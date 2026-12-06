@@ -1,0 +1,26 @@
+{
+  "project_name": "productivity-flash-cards",
+  "what_and_why": "A CLI (Command-Line Interface) and local web control panel for one person who learns through Anki. Coding agents (Claude Code, Cursor, Gemini) append Q/A flashcards to a Markdown file as questions come up during work; this tool validates them against a shared taxonomy of categories and decks, imports only the not-yet-imported ones into Anki through AnkiConnect (CSV as a fallback), writes the import date back, and offers maintenance: deck migration, metadata repair, and an LLM-assisted review of cards flagged in Anki. It exists so that concepts met while working turn into spaced-repetition cards without manual card entry.",
+  "scope_in": "- Parse Q/A blocks from a Markdown file and validate them against taxonomy.toml (open categories, gated decks with a proposed-deck holding area)\n- Import pending cards into Anki via AnkiConnect, skipping duplicates, writing the Imported: date back; CSV export plus mark-imported as the offline fallback\n- Repair old cards' missing metadata lines (reformat), move cards between decks with scheduling preserved (migrate), rename categories (one-off script)\n- Local web control panel (stdlib HTTP server): run sync, edit config, manage decks and categories, browse the log, review Anki-flagged cards with LLM-proposed rewrites, prerequisite cards, and splits (Anthropic, OpenAI, Gemini)\n- Git integration for the personal notes repo: pull before sync, commit and push after writes\n- macOS helpers: start Anki and wait for AnkiConnect, Desktop app that opens the UI\n- Open work the product covers (docs/development-plan.md): chat capture from claude.ai (item 1), a second cloud source file on Google Drive (item 4), cards from Gemini, Perplexity, Comet (item 5)",
+  "scope_out": "- Subdeck hierarchy and per-card priority tiers (plan items 2 and 3), parked until card volume makes them worth it\n- Any note type beyond Anki Basic; media on cards\n- Reading FSRS (Free Spaced Repetition Scheduler) per-card state, which AnkiConnect does not expose\n- Multi-user or hosted deployment; it is a single-user local tool",
+  "stack_decisions": "- Python 3.11+, standard library only at runtime (urllib, http.server, tomllib, argparse); no runtime dependencies\n- Packaging with setuptools via pyproject.toml, src/ layout, installed editable into .venv; entry point `flashcards`\n- Tests with pytest (the only dev dependency); a fake AnkiConnect client in tests/conftest.py, no live Anki needed\n- Anki integration through AnkiConnect's HTTP JSON API on 127.0.0.1:8765; CSV as the fallback\n- Web UI: stdlib http.server serving static HTML, CSS and vanilla JavaScript from src/flashcards/webui/static/, no framework, no build step\n- Design system kept in design/ (one app.css, HTML previews), mirrored to a Claude Design project; app.css ships verbatim\n- LLM providers (Anthropic, OpenAI, Gemini) called over plain REST, no SDKs; keys from env vars or a chmod 600 env file outside git\n- Configuration in TOML at ~/.config/flashcards/config.toml; taxonomy in taxonomy.toml on Google Drive, symlinked at ~/.claude/personal/taxonomy.toml\n- macOS-specific helpers in shell and AppleScript (scripts/)",
+  "rejected_options": "- tkinter settings UI: dropped for the stdlib web UI plus the Claude Design system, which gives a real design surface and no native-toolkit quirks\n- Provider SDKs for the LLM calls: rejected in favour of plain REST over urllib to keep the tool at zero runtime dependencies",
+  "roles": [
+    "product",
+    "design",
+    "frontend",
+    "backend",
+    "release",
+    "qa"
+  ],
+  "environments": "One environment: the local Mac. The tool runs from .venv against the live Anki and the live notes file; there is no separate dev or production. Tests use a fake AnkiConnect client and temporary files.",
+  "secrets_location": "~/.config/flashcards/llm-keys.env (chmod 600, outside every git repo); environment variables ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY take precedence. Never config.toml, the project repo, or ~/.claude/personal.",
+  "test_command": ".venv/bin/python -m pytest",
+  "single_test_command": ".venv/bin/python -m pytest <path>",
+  "run_command": ".venv/bin/flashcards ui",
+  "corrections": [],
+  "date": "2026-12-06",
+  "template_version": "v0.1-18-ga7638fb",
+  "converted_on": "2026-12-06",
+  "converted_from": "19b67df"
+}
