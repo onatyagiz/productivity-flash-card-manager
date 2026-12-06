@@ -23,11 +23,12 @@ The loop, step by step. Each step names the case groups below that cover it.
 
 macOS helpers start Anki and wait for AnkiConnect, and a Desktop app opens the control panel (`docs/release.md`, Builds and distribution).
 
-Three items are in scope and not yet built. Their build shapes are in `docs/development-plan.md`:
+Four items are in scope and not yet built. Their build sketches, carried over from the former development plan, are in the Why of their feature files under `docs/features/`. The plan's item numbers are kept as names, because `CLAUDE.md`, Scope discipline, uses them.
 
-- **Second source file on Google Drive** (plan item 4). `sync`, `check` and the web UI work over more than one source file, so one sync imports from the local file and from the Drive file that Claude web appends to. OPEN: plan decision D9, whether the Drive side keeps the existing file or starts a fresh one holding only Claude web cards; manual check T9 (`docs/qa.md`, Manual checks) feeds it.
-- **Cards from Gemini, Perplexity and Perplexity Comet** (plan item 5). A paste inbox (a web UI panel and `flashcards add --from-clipboard` / `--from-file`) that validates pasted card blocks and appends the valid ones as pending; it has no unknowns. OPEN: plan decisions D10 (provenance: one file per assistant, or a `Source:` field) and D11 (standing instructions per assistant, or a pasted prompt); checks T10 to T12 feed them.
-- **Chat capture from claude.ai** (plan item 1). A periodic harvest of past chats into an inbox, merged locally into the source file by a `flashcards inbox-merge` step. OPEN: plan decisions D4 (transport: Drive inbox or git-repo inbox), D5 (cadence: manual weekly or scheduled) and D6 (inbox-merge dedupe rule); checks T1 to T7 feed them.
+- **Second source file on Google Drive** (plan item 4; F-002). `sync`, `check` and the web UI work over more than one source file, so one sync imports from the local file and from the Drive file that Claude web appends to. Every command that works on the source file runs over every configured source file at once, and none offers a picker: `check`, `sync`, `export-csv`, `mark-imported`, `reformat`, `migrate`, and the Review tab, whose writes go to the file that holds the card's block. Decided 2026-12-06: a picker would let a migrate move a deck's Anki cards while leaving the other file's `Deck:` lines unrewritten, and would show the other file's blocks as Anki-only on the Review tab. `--file` still narrows a run to the one path given (C1). OPEN: decision D9, whether the Drive side keeps the existing file or starts a fresh one holding only Claude web cards; manual check T9 (`docs/qa.md`, Manual checks) feeds it. OPEN: decision D18, which file receives an append that has no original block (the paste inbox, inbox-merge, the drafts of an Anki-only card) when there are several; each still reads every file for its duplicate check.
+- **Paste inbox** (the first part of plan item 5; F-006). A web UI panel and `flashcards add --from-clipboard` / `--from-file` that validate pasted card blocks and append the valid ones as pending. No open decision.
+- **Cards from Gemini, Perplexity and Perplexity Comet** (plan item 5; F-003). Each assistant writes cards with one shared prompt and delivers them by the path its manual check finds, the paste inbox at worst. OPEN: decisions D10 (provenance: one file per assistant, or a `Source:` field) and D11 (standing instructions per assistant, or a pasted prompt); checks T10 to T12 feed them.
+- **Chat capture from claude.ai** (plan item 1; F-004). A periodic harvest of past chats into an inbox, merged locally into the source file by a `flashcards inbox-merge` step. OPEN: decisions D4 (transport: Drive inbox or git-repo inbox), D5 (cadence: manual weekly or scheduled) and D6 (inbox-merge dedupe rule); checks T1 to T7 feed them.
 
 ## Why it is shaped this way
 
@@ -120,7 +121,7 @@ Errors win over held: a card on a proposed deck that also has an error is invali
 
 ### P2. Stray line inside a card
 - **When:** a line in a block that is not Q, A, a metadata field, an answer continuation, or blank.
-- **Does:** `check` reports it and exits 1. Sync and export skip the card only when the line sits before the card's last recognised line; a stray line after the last field is reported by `check` but does not hold the card back.
+- **Does:** the card is invalid wherever the line sits in its block, after its last field included: `check` reports it and exits 1, and sync and export skip the card (S3). A card `check` fails is never imported.
 - **Copy:** check `line <n>: unrecognised line inside card: '<first 50 characters>'`; skip reason `unrecognised line inside card: '<first 50 characters>'`.
 
 ### P3. Empty question
@@ -173,7 +174,7 @@ Errors win over held: a card on a proposed deck that also has an error is invali
 ### X2. Deck proposed
 - **When:** the card's Deck is in `[decks.proposed]`.
 - **Does:** held: not sent to Anki, left pending, listed on every run. Never an error; the exit code is unaffected.
-- **Copy:** WARNING `HELD <n> card(s) awaiting deck promotion during <command> (move the deck from [decks.proposed] to approved to release them):`, then per card `HELD line <n> | <q> | deck '<deck>' proposed by <agent> on <date>`. `<command>` is `sync`, `check` or `export-csv`. Decks tab: `<n> card(s) held` on the deck's row.
+- **Copy:** WARNING `HELD <n> card(s) awaiting deck promotion during <command> (move the deck from [decks.proposed] to approved to release them):`, then per card `HELD line <n> | <q> | deck '<deck>' proposed by <agent> on <date>`. `<command>` is `sync`, `check`, `export-csv` or `mark-imported`. Decks tab: `<n> card(s) held` on the deck's row.
 
 ### X3. Errors win over held
 - **When:** a card on a proposed deck also has a P error or an X6 error.
@@ -207,8 +208,8 @@ Errors win over held: a card on a proposed deck that also has an error is invali
 
 ### X9. Malformed proposed entry
 - **When:** an entry in `[decks.proposed]` lacks string `added` and `by` fields, or the section is not a table.
-- **Does:** the entry is ignored, so its cards count as unknown-deck cards (X4, X5). OPEN: the 2026-08-07 taxonomy design said this warns; the warning text below is built, but no command logs or shows it. Whether `check` and `sync` should emit it is undecided.
-- **Copy:** `<path>: malformed [decks.proposed] entry '<deck>' (needs added and by strings); ignored`; `<path>: [decks.proposed] is not a table; ignored`.
+- **Does:** the entry is ignored, so its cards count as unknown-deck cards (X4, X5), and `check` and `sync` log the warning before they report on the cards. The exit code is unaffected. Decided 2026-12-06, as the 2026-08-07 taxonomy design set out: a malformed entry warns, is ignored, and the run goes on.
+- **Copy:** WARNING `<path>: malformed [decks.proposed] entry '<deck>' (needs added and by strings); ignored`; WARNING `<path>: [decks.proposed] is not a table; ignored`.
 
 ### X10. Promote a proposed deck
 - **When:** `flashcards decks add <name>` for a proposed name, or Promote on the Decks tab.
@@ -223,12 +224,12 @@ Errors win over held: a card on a proposed deck that also has an error is invali
 ### X12. Remove an approved deck
 - **When:** `flashcards decks remove <name>`, or Remove on the Decks tab after a confirm.
 - **Does:** removes it from approved. Cards still using it become X4 or X5 on the next run.
-- **Copy:** confirm `Remove deck "<deck>" from the approved decks?`. CLI `Removed '<deck>'. Approved decks now: <deck>, <deck>` (or `(empty)`). UI `Deck removed`, detail `<deck>`. Refusal `Deck '<deck>' is not an approved deck.`
+- **Copy:** confirm `Remove deck "<deck>" from the approved decks?`. CLI `Removed '<deck>'. Approved decks now: <deck>, <deck>` (or `(empty)`). UI `Deck removed`, detail `<deck>`; failure `Could not remove deck`. Refusal `Deck '<deck>' is not an approved deck.`
 
 ### X13. Reject a proposed deck
 - **When:** Reject on the Decks tab after a confirm. There is no CLI command.
-- **Does:** removes the entry from `[decks.proposed]`. Its cards are then unknown-deck cards: skipped under `"error"` (X4), imported into a newly created Anki deck under `"warn"` (X5). OPEN: the confirm copy says the cards stay held, and the behaviour does not hold them; which one is meant is undecided.
-- **Copy:** confirm `Reject proposed deck "<deck>"? Cards using it stay held until you rename their Deck line.`. UI `Deck rejected`, detail `<deck>`; failure `Could not reject deck`. Refusal `Deck '<deck>' is not a proposed deck.`
+- **Does:** removes the entry from `[decks.proposed]`. Its cards are then unknown-deck cards: skipped under `"error"` (X4), imported into a newly created Anki deck under `"warn"` (X5). Rejecting does not hold them. Decided 2026-12-06: the behaviour stands, and the confirm copy says what it does.
+- **Copy:** confirm `Reject proposed deck "<deck>"? Its cards become unknown-deck cards: skipped while unknown_deck is "error", imported into a new Anki deck while it is "warn".`. UI `Deck rejected`, detail `<deck>`; failure `Could not reject deck`. Refusal `Deck '<deck>' is not a proposed deck.`
 
 ### X14. Add or remove a category
 - **When:** the Categories card on the Decks tab. There is no CLI command.
@@ -326,8 +327,8 @@ Errors win over held: a card on a proposed deck that also has an error is invali
 
 ### E4. Mark imported without a CSV
 - **When:** `flashcards mark-imported` with no `--from-csv`.
-- **Does:** marks every pending card, invalid and held ones included.
-- **Copy:** as E3.
+- **Does:** marks every importable pending card, the set `sync` would import. Invalid cards are skipped (S3) and held ones listed (X2), both with `mark-imported` as the command, and stay pending. It reads the taxonomy to tell them apart, so X8 applies.
+- **Copy:** INFO `Marked <n> card(s) as imported on <date>`; nothing to mark `Nothing to mark.`; S3 and X2 for the cards left pending.
 
 ### Normalising old cards
 
@@ -355,7 +356,7 @@ Errors win over held: a card on a proposed deck that also has an error is invali
 
 ### M2. Apply a move
 - **When:** `migrate … --apply`, or the `Move <n> card(s)` button, whose count is the confirmation.
-- **Does:** re-plans (never trusts an old preview), moves the Anki cards in one batch with scheduling, history, suspension and FSRS (Free Spaced Repetition Scheduler) state kept, rewrites the `Deck:` lines, then commits (G7). Suspended cards move and stay suspended.
+- **Does:** re-plans (never trusts an old preview), moves the Anki cards in one batch with scheduling, history, suspension and FSRS (Free Spaced Repetition Scheduler) state kept, rewrites the `Deck:` lines, then commits (G7). Suspended cards move and stay suspended. A moved card then follows the target deck's options preset.
 - **Copy:** CLI `Moved <n> card(s); rewrote <n> Deck: line(s). moved=<n> rewritten=<n>`. UI `Cards moved`, detail `<n> card(s) → <to>; <n> Deck: line(s) rewritten.`
 
 ### M3. Same deck
@@ -381,7 +382,7 @@ Errors win over held: a card on a proposed deck that also has an error is invali
 ### M7. Markdown and Anki disagree
 - **When:** an imported block has no Anki card in FROM, or an Anki card in FROM has no block.
 - **Does:** never blocks; both still move.
-- **Copy:** CLI WARNING `Markdown card '<q>' is imported but has no Anki card in '<from>' — its Deck: line is rewritten anyway`; `Anki card '<front>' has no Markdown block — it moves anyway`. UI `⚠ <n> imported card(s) have no Anki match; <n> Anki card(s) have no Markdown block; <n> card(s) skipped (parked in a filtered deck) — details in Logs.` OPEN: the web UI's preview writes no log lines, so "details in Logs" points at nothing; whether to log the details or change the copy is undecided.
+- **Copy:** CLI WARNING `Markdown card '<q>' is imported but has no Anki card in '<from>' — its Deck: line is rewritten anyway`; `Anki card '<front>' has no Markdown block — it moves anyway`. UI `⚠ <n> imported card(s) have no Anki match; <n> Anki card(s) have no Markdown block; <n> card(s) skipped (parked in a filtered deck).` The web preview writes no log lines; the per-card lines are the CLI's. Decided 2026-12-06: the UI copy points nowhere else.
 
 ### M8. Anki unreachable on the Decks tab
 - **When:** the Move cards panel loads and AnkiConnect does not answer.
@@ -437,8 +438,8 @@ Errors win over held: a card on a proposed deck that also has an error is invali
 
 ### R9. Accept prerequisite cards
 - **When:** Accept on the drafts panel of a card classified Prereq.
-- **Does:** appends each draft as a pending block (`Added:` today, empty `Imported:`), clears the original's flag, leaves its scheduling alone, commits (G7). The next sync imports the drafts under the usual gating. Accept stays disabled until every draft has Q, A, Category and Deck.
-- **Copy:** button `Add <n> card(s)`; `Added <n> prereq cards`, detail the original question; failure `Could not accept drafts`; refusals `A draft card is missing its <field>.` and `Need at least one card to accept.`
+- **Does:** appends each draft as a pending block (`Added:` today, empty `Imported:`), clears the original's flag, leaves its scheduling alone, commits (G7). The next sync imports the drafts under the usual gating. Accept stays disabled until every draft has Q, A, Category and Deck. The drafts panel closes on success. A card no longer flagged Prereq, as after a first Accept, is refused before anything is written, so a second Accept appends nothing.
+- **Copy:** button `Add <n> card(s)`; `Added <n> prereq cards`, detail the original question; failure `Could not accept drafts`; refusals `A draft card is missing its <field>.`, `Need at least one card to accept.` and `The card is no longer flagged Prereq; nothing was added.`
 
 ### R10. Accept a split
 - **When:** Accept on the drafts panel of a card classified Split, after a confirm.
@@ -505,7 +506,7 @@ Errors win over held: a card on a proposed deck that also has an error is invali
 - **Copy:** none.
 
 ### G3. Pull before reading
-- **When:** before `sync`, `migrate --apply` (CLI and UI), `decks add` and `decks remove` (CLI), every review write (R4, R9, R10), and N3 with `--apply`.
+- **When:** before `sync`, `migrate --apply` (CLI and UI), every taxonomy edit (`decks add` and `decks remove` on the CLI; on the Decks tab, deck add, remove, promote and reject, and category add and remove), every review write (R4, R9, R10), and N3 with `--apply`.
 - **Does:** a merge pull. Any failure aborts the operation before a file is read.
 - **Copy:** G4, G5.
 
@@ -526,13 +527,13 @@ Errors win over held: a card on a proposed deck that also has an error is invali
 
 ### G7. Commit after writing
 - **When:** after a sync that was not a dry run, an applied migrate, any taxonomy edit, and every review write that touched Markdown.
-- **Does:** stages everything in the directory and commits with the operation's message (`docs/backend.md`, Write paths), then pushes; nothing to commit is a no-op.
+- **Does:** stages everything in the directory and commits with the operation's message (`docs/backend.md`, Write paths), then pushes; nothing to commit is a no-op. A taxonomy edit changes no file git tracks, since git holds only the taxonomy's symlink (`docs/backend.md`, The data model), so its commit carries whatever else is uncommitted in the directory, or nothing.
 - **Copy:** INFO `Committed personal repo change: <message>`.
 
 ### Configuration and the source file
 
 ### C1. No source file named
-- **When:** a command needs the source file and none of `--file`, `source_file` in config, or `FLASHCARDS_SOURCE` is set.
+- **When:** a command needs the source file and none of `--file`, `source_file` in config, or `FLASHCARDS_SOURCE` is set. The source file resolves in this order: `--file`; else the config's `source_file`; else `FLASHCARDS_SOURCE`, read only when the config names no source file.
 - **Does:** stops; exit 2. Settings commands (`config`, `decks` except `suggest`, `logs`, `ui`, `llm-ping`) work without one.
 - **Copy:** `No source file specified. Use --file, set source_file in the config, or set the FLASHCARDS_SOURCE environment variable.`
 
@@ -640,12 +641,13 @@ Strings by screen (screen numbers from `docs/design.md`, Screen inventory):
 - The `--category` filter in the web UI's Move cards panel: CLI only, by product decision.
 - A raw Anki query for migrate, and an `--imported-only` migrate switch: the deck-plus-category slice covers the need.
 - Opening the log in an editor, clearing the log, and a live log tail on the Logs tab, drawn in the 2026-08-04 design.
+- Editing a flagged card's Category or Deck on the Review tab: the editor holds Q and A only, because taxonomy edits belong to the Decks tab and the validator.
 
 **Deferred, with the trigger that brings it back.**
 - Subdeck hierarchy (item 2): when the cards per deck make topic decks worth it. It comes before item 3.
-- Priority tiers (item 3): after item 2, and after the collection moves from SM-2 to FSRS. OPEN: plan decision D8, when to make that switch; it is a manual, collection-wide toggle in Anki.
-- An enforced order for the metadata fields: if the drift in order ever stops being cosmetic. OPEN: plan decision D7; the parser accepts any order today.
+- Priority tiers (item 3): after item 2, and after the collection moves from SM-2 to FSRS. OPEN: decision D8, when to make that switch; it is a manual, collection-wide toggle in Anki.
+- An enforced order for the metadata fields: if the drift in order ever stops being cosmetic. OPEN: decision D7; the parser accepts any order today.
 
 **Sketched for later.**
-- Item 2: one `Deck: Parent::Child` field replaces Category; the taxonomy becomes a tree of allowed paths; a new top-level deck is gated, a new leaf under an existing parent is open; every note is moved once with `changeDeck`, which keeps scheduling.
-- Item 3: a `Priority:` field (`core`, `useful`, `nice-to-know`) set at creation, driving the retention target per deck preset and the order in which new cards are introduced. Priority-based suspension and prerequisite links between cards stay out even then.
+- Item 2: one `Deck: Parent::Child` field replaces Category; the taxonomy becomes a tree of allowed paths; a new top-level deck is gated, a new leaf under an existing parent is open; every note is moved once with `changeDeck`, which keeps scheduling. Accepted costs: a heavier one-time migration, a departure from the few-decks-and-tags-for-topics practice, and one deck path per card.
+- Item 3: a `Priority:` field (`core`, `useful`, `nice-to-know`) set at creation, driving the retention target per deck preset and the order in which new cards are introduced. Retention is set per deck preset, so per-card tiers need a subdeck per tier, which is why item 3 follows item 2. The only way to reorder new cards is to write a queue position into `due` with `setSpecificValueOfCard`, and only ever on new cards (`queue` 0), since writing `due` on a review card corrupts its schedule. Priority-based suspension and prerequisite links between cards stay out even then.

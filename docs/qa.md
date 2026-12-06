@@ -16,7 +16,7 @@ The cycle is `CLAUDE.md`, Working conventions; the commands are `CLAUDE.md`, Sta
 
 ## Gates
 
-Stages and their gates are set in `docs/tasks.md`, Stages; there are none yet. These hold for every commit, whatever the stage:
+Stages are set in `docs/tasks.md`, Stages, and each feature's gate in its feature file under `docs/features/`. These hold for every commit, whatever the stage:
 
 - The test command passes.
 - The pre-commit hook (`.githooks/pre-commit`) passes: it validates the feature files and the generated index, then runs the test command read from `CLAUDE.md`, Stack. It is never bypassed.
@@ -42,7 +42,7 @@ Every case in `docs/product.md`, Cases. Tests are named `file::test`; a file alo
 | Case | Exercised by | Expected |
 |---|---|---|
 | P1 | `test_parser.py::test_header_is_ignored` | No card from the header |
-| P2 | Not covered by a test | `check` exits 1 with the copy; a stray line after the last field does not hold the card in sync |
+| P2 | Not covered by a test | `check` exits 1 with the copy; sync and export skip the card wherever the stray line sits, after the last field included (C8) |
 | P3 | `test_parser.py::test_empty_question_reported` | Parse issue with the copy |
 | P4 | `test_parser.py::test_missing_answer_reported`, `test_validator.py::test_missing_answer_is_error` | Both messages |
 | P5 | `test_validator.py::test_missing_category_is_error` | Error with the copy |
@@ -59,11 +59,11 @@ Every case in `docs/product.md`, Cases. Tests are named `file::test`; a file alo
 | X6 | `test_validator.py::test_unknown_category_error_mode` | Error with the copy |
 | X7 | `test_validator.py::test_unknown_category_warn_mode` | Warning; importable |
 | X8 | `test_taxonomy.py` (missing file, invalid TOML, missing lists) | Each message |
-| X9 | `test_taxonomy.py::test_malformed_proposed_entry_warned_and_ignored` | Entry ignored; warning collected (emission is OPEN in the case) |
+| X9 | `test_taxonomy.py::test_malformed_proposed_entry_warned_and_ignored` | Entry ignored; warning collected; `check` and `sync` log it as a WARNING, exit code unaffected (C14) |
 | X10 | `test_settings_decks.py::test_add_promotes_a_proposed_deck`, `test_cli_settings.py::test_decks_add_promotes_a_proposed_deck`, `test_webui_api.py::test_post_decks_promotes_a_proposed_deck`, `test_cli_settings.py::test_adding_a_deck_unblocks_a_previously_skipped_card` | Moved to approved; the card imports next run |
 | X11 | `test_settings_decks.py` (add), `test_cli_settings.py::test_decks_add_*`, `test_webui_api.py::test_post_decks_*` | Added; duplicate refused (409); empty refused |
-| X12 | `test_settings_decks.py` (remove), `test_cli_settings.py::test_decks_remove_*`, `test_webui_api.py::test_delete_*deck*` | Removed; unknown refused (404) |
-| X13 | `test_settings_decks.py::test_reject_*`, `test_webui_api.py::test_delete_proposed_deck_rejects_it`, `test_webui_api.py::test_delete_unknown_proposed_deck_returns_404` | Entry removed; unknown refused |
+| X12 | `test_settings_decks.py` (remove), `test_cli_settings.py::test_decks_remove_*`, `test_webui_api.py::test_delete_*deck*` | Removed; unknown refused (404); a failed remove shows `Could not remove deck` (C3) |
+| X13 | `test_settings_decks.py::test_reject_*`, `test_webui_api.py::test_delete_proposed_deck_rejects_it`, `test_webui_api.py::test_delete_unknown_proposed_deck_returns_404` | Entry removed; unknown refused; the confirm carries the X13 copy (C12) |
 | X14 | `test_settings_decks.py` (categories), `test_webui_api.py` (categories) | Added, removed; duplicate 409; unknown 404 |
 | X15 | `test_settings_decks.py::test_suggest_*`, `test_cli_settings.py::test_decks_suggest_*`, `test_webui_api.py::test_get_decks_suggest_returns_unknown_pending` | Unknown decks only, most-used first, typo hint |
 | X16 | `test_cli_settings.py::test_decks_list_reports_an_empty_approved_list`; UI by hand | The copy |
@@ -82,7 +82,7 @@ Every case in `docs/product.md`, Cases. Tests are named `file::test`; a file alo
 | E1 | `test_csv_export.py` | Header and rows; source unchanged |
 | E2 | `test_csv_export.py::test_empty_pending_set`, `test_csv_export.py::test_only_invalid_pending_writes_header_only` | Header only |
 | E3 | `test_mark_imported.py` (from CSV, absent, unknown, idempotent, default date) | Only matched pending cards marked |
-| E4 | `test_mark_imported.py::test_without_csv_marks_all_pending` | Every pending card marked |
+| E4 | `test_mark_imported.py::test_without_csv_marks_all_pending` | Importable pending cards marked; invalid and held cards left pending (C9) |
 | N1 | `test_reformat.py`, `test_webui_api.py::test_reformat_*` | Missing lines added, nothing else changed; diff in the run output |
 | N2 | `test_card_format.py::test_unknown_format_names_the_alternatives`, `test_card_format.py::test_rejects_names_that_escape_the_formats_directory` | Each message |
 | N3 | `test_category_cleanup.py` | Dry run writes nothing; second run changes nothing |
@@ -92,7 +92,7 @@ Every case in `docs/product.md`, Cases. Tests are named `file::test`; a file alo
 | M4 | `test_deck_migration.py::test_plan_rejects_proposed_target_with_promotion_hint`, `::test_plan_rejects_unknown_target`, `test_cli_migrate.py::test_unapproved_target_is_user_error`, `test_webui_migrate.py::test_plan_rejects_bad_targets` | Refused with the hint |
 | M5 | `test_deck_migration.py::test_plan_rejects_empty_selection` | Refused |
 | M6 | `test_deck_migration.py::test_plan_excludes_cards_parked_in_filtered_decks` | Left out |
-| M7 | `test_deck_migration.py::test_plan_reports_discrepancies_without_blocking` | Counted, not blocking |
+| M7 | `test_deck_migration.py::test_plan_reports_discrepancies_without_blocking` | Counted, not blocking; the UI line has no "details in Logs" (C13) |
 | M8 | `test_webui_migrate.py::test_get_migrate_decks_unreachable_anki_is_502`, `test_webui_static.py::test_anki_down_state_offers_start_anki`, `test_cli_migrate.py::test_unreachable_anki_exits_1` | 502 with the hint; panel swap; CLI exit 1 |
 | M9 | `test_webui_migrate.py::test_apply_while_run_job_busy_is_409`, `test_webui_migrate.py::test_plan_requires_both_decks` | 409; 400 |
 | R1 | `test_review.py::test_list_joins_markdown_and_marks_orphans`, `test_review.py::test_fetch_flagged_uses_any_flag_query`, `test_webui_review.py::test_get_flags_joins_markdown_and_orphans` | Joined rows; orphans marked |
@@ -103,7 +103,7 @@ Every case in `docs/product.md`, Cases. Tests are named `file::test`; a file alo
 | R6 | `test_review.py::test_clear_flag_only_touches_the_flag`, `test_webui_review.py::test_clear_flag_does_not_rewrite` | Flag 0 only |
 | R7 | `test_webui_review.py::test_rewrite_while_run_job_busy_is_409`, `test_webui_review.py::test_accept_endpoints_respect_the_busy_lock` | 409 |
 | R8 | `test_webui_review.py::test_rewrite_requires_fields` | 400 |
-| R9 | `test_review.py::test_accept_prereqs_*`, `test_webui_review.py::test_accept_prereqs_*`, `test_writeback.py::test_append_cards_*` | Pending blocks appended; flag cleared; incomplete refused |
+| R9 | `test_review.py::test_accept_prereqs_*`, `test_webui_review.py::test_accept_prereqs_*`, `test_writeback.py::test_append_cards_*` | Pending blocks appended; flag cleared; incomplete refused; a second Accept refused, nothing appended (C11) |
 | R10 | `test_review.py::test_accept_split_*`, `test_webui_review.py::test_accept_split_*`, `test_webui_static.py::test_split_accept_asks_for_confirmation`, `test_writeback.py::test_delete_block_*` | One write; delete last; confirm present |
 | L1 | `test_review.py::test_propose_rewrite_*`, `test_webui_review.py::test_propose_uses_the_config_default_model`, `::test_propose_accepts_a_model_override` | Prompt carries the card, guidance and rules; nothing written |
 | L2 | `test_review.py::test_propose_cards_*`, `test_webui_review.py::test_propose_prereq_kind_returns_card_drafts`, `::test_propose_split_kind_uses_the_split_prompt` | Drafts returned; nothing written |
@@ -116,7 +116,7 @@ Every case in `docs/product.md`, Cases. Tests are named `file::test`; a file alo
 | L9 | `test_llm.py::test_llm_ping_*`, `test_webui_review.py::test_llm_ping_endpoint_*` | Reply shown; failure 502 or exit 2 |
 | G1 | `test_personal_repo.py::test_non_repo_dir_is_left_alone` | No git calls fail |
 | G2 | `test_personal_repo.py::test_repo_without_remote_commits_locally` | Local commit |
-| G3 | `test_personal_repo.py::test_pull_brings_in_remote_changes`, `::test_diverged_but_mergeable_histories_merge`, `test_webui_api.py::test_sync_job_pulls_before_and_commits_after` | Pulled before reading |
+| G3 | `test_personal_repo.py::test_pull_brings_in_remote_changes`, `::test_diverged_but_mergeable_histories_merge`, `test_webui_api.py::test_sync_job_pulls_before_and_commits_after` | Pulled before reading, web UI taxonomy edits included (C10) |
 | G4 | `test_personal_repo.py::test_conflict_aborts_with_clear_message` | Aborted with the copy |
 | G5 | `test_personal_repo.py::test_unfinished_merge_blocks_further_operations` | Refused |
 | G6 | Not covered by a test | – |
@@ -141,25 +141,25 @@ By hand, once per change to `app.js` or `app.css`: the page renders correctly in
 
 ## Manual checks
 
-Checks run in the assistant apps, not in this tool, that feed the open plan decisions named in `docs/product.md`, Scope: build only this. They prove nothing about the code. Each uses the same two test concept questions so results compare. Their reasoning and the decisions are in `docs/development-plan.md`, Manual test checklist.
+Checks run in the assistant apps, not in this tool, that feed the open decisions named in `docs/product.md`, Scope: build only this. They prove nothing about the code. Each uses the same two test concept questions so results compare. The decisions are in `docs/tasks.md`, Decisions open; the reasoning behind each check is in the Why of the feature it feeds (T1 to T8, F-004; T9, F-002; T10 to T12, F-003).
 
 | Check | What to do | What it settles |
 |---|---|---|
 | T1 | Cowork on the Mac, laptop open, Drive for Desktop syncing: read and write an existing Drive file | D4 |
-| T2 | Cowork from the phone: read and write the same existing file | D4 |
-| T3 | Write to an existing Drive file with the laptop closed (expected to fail) | D4: confirms the ceiling |
-| T4 | T1 to T3 with a new file (the create path) | D4 |
-| T5 | Does "Always allow" stick for Drive writes, within a session and across scheduled runs | D5 |
-| T6 | A scheduled task that writes a Drive file: does it see Drive, and does it say it ran locally or in the cloud | D5 |
-| T7 | Can a claude.ai session (chat or Cowork) commit an inbox file to the personal GitHub repo | D4: a pass favours the git-repo inbox |
-| T8 | Setup, not a test: the personal repo's GitHub remote (`docs/release.md`, Accounts, records it) | Prerequisite of T7 |
-| T9 | From the claude.ai chat app (web, then phone), append two cards to the Drive `new-concepts.md` with the session-end prompt; diff against the previous version; `flashcards check --file <drive path>` shows two new pending cards | D9, plan item 4 |
-| T10 | Gemini, with the shared prompt: which delivery path it reaches (append in place, new `.md` in the inbox, a Google Doc, or chat text only), and whether Category and Deck came from the taxonomy | D10, D11 |
-| T11 | Perplexity, prompt kept in a Space: the delivery path reached; confirm the paste inbox accepts its output unedited | D10, D11 |
-| T12 | Perplexity Comet: append to the existing Drive file through the browser, else upload a new file to the inbox; record manual steps and diff as in T9 | D10, D11 |
+| T2 | Cowork from the phone: read and write the same existing `.md` file in Drive | D4 |
+| T3 | Write to an existing Drive file with the laptop closed. Expected to fail, since cloud-only files are create-only | D4: confirms the ceiling |
+| T4 | T1 to T3 with a new file, the create path. Expected to work everywhere, one approval tap each | D4 |
+| T5 | Does "Always allow" stick for Drive writes, within an interactive session and across scheduled runs (a reported bug, rechecked) | D5 |
+| T6 | A scheduled task that writes a Drive file: does its sandbox see Drive at all, and does the app say it ran locally or in the cloud (a reported bug, rechecked) | D5 |
+| T7 | After T8: can a claude.ai session (chat or Cowork) commit an inbox file to the personal GitHub repo | D4: a pass makes the git-repo inbox the likely choice (versioned, no duplicate-name problem, and the tool already pulls before every run) |
+| T8 | Setup, not a test: the personal repo's GitHub remote, in place (`docs/release.md`, Accounts) | Prerequisite of T7 |
+| T9 | From the claude.ai chat app (web, then phone), append two cards to the existing Drive `new-concepts.md` with the session-end prompt. Diff the file against its previous version: only the two new blocks may differ. `flashcards check --file <drive path>` shows two new pending cards | D9; F-002 |
+| T10 | Gemini, given the shared prompt and the two test questions: record which delivery path it manages (append to the Drive `.md`, create a `.md` in the inbox folder, create a Google Doc, or text in the chat only), and check that Category and Deck on both cards came from the taxonomy | D10, D11 |
+| T11 | Perplexity, the same two questions, the prompt kept in a Space: record the delivery path reached. Expected: chat text only, so confirm the paste inbox accepts its output unedited | D10, D11 |
+| T12 | Perplexity Comet, the same two questions: first ask it to append to the existing Drive file through the browser; if that fails, to upload a new file to the inbox folder. Record the manual steps needed (sign-ins, confirmations) and whether the existing cards survived untouched, by a diff as in T9 | D10, D11 |
 
-Reading T1 to T6: T1 and T2 passing with T3 failing means Drive edits work only while the Mac is awake, but creating inbox files works anywhere. T5 or T6 failing rules out scheduled harvests for now.
+Reading T1 to T6: T1 and T2 passing with T3 failing means Drive edits work only while the Mac is awake, but creating inbox files works from anywhere, so the Drive inbox stays viable. T5 or T6 failing rules out scheduled harvests for now; the harvest then runs as a manual weekly session.
 
 ## Stage checklists
 
-No stage is set yet (`docs/tasks.md`, Stages).
+Each feature's acceptance criteria are its checklist (`docs/features/`); a human_test gate's hand check is its last criterion. Stages are in `docs/tasks.md`, Stages.

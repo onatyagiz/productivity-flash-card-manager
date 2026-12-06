@@ -16,6 +16,7 @@ The stack is closed in `CLAUDE.md`, Stack (stdlib `http.server`, static HTML, CS
 - **Routing.** None. Tabs show and hide their panel with the `hidden` attribute; the URL never changes.
 - **Styling.** Only the classes and tokens of `docs/design.md`, Visual language. No inline styles beyond layout one-offs already in `index.html`.
 - **State.** One in-memory `state` object: the saved config, the dirty flag, the busy flag, the active log and review filters, the loaded review cards, the selected card and its original Front, the open drafts, the approved decks. The server is the source of truth: after every action the affected payload is fetched again rather than patched locally.
+- **Server.** `webui/server.py` holds no flashcard logic: it translates HTTP into the same settings and command calls the CLI makes, so the page and the CLI behave alike. A rule from the 2026-08-04 settings UI design.
 - **Server calls.** Same-origin JSON through one `api()` helper; a non-2xx reply becomes an error carrying the body's `error` text. Long jobs start with `POST /api/run/<command>` and are followed by polling `GET /api/run/status` every 400 ms until the job is no longer busy.
 
 ## The navigation model
@@ -44,7 +45,7 @@ Case IDs and copy are in `docs/product.md`, Cases.
 | P1–P10, S1–S9, S12 | Check, Sync, Sync (dry-run) in the run bar | Run output; banner kind per U1 |
 | X2 | Run output; the proposed deck's row on screen 3 shows `<n> card(s) held` | Run output, badge |
 | X8 | Page load (Decks data); inside a run as `Unexpected error: …` | Banner (U8); run output |
-| X9 | Nowhere today (OPEN in the case) | – |
+| X9 | Check and Sync in the run bar | Run output |
 | X10, X11, X14 | Screen 3, after the action | Banner |
 | X12, X13 | Screen 3: confirm first, then the result | Confirm, banner. A failed Remove of an approved deck, and a failed Add from the suggestion box, are not caught and show nothing |
 | X15 | Screen 3, suggestion box | Inline hint |
@@ -135,4 +136,4 @@ No camera, notifications, sign-in or store purpose strings: the tool is not dist
 
 ## Stage notes
 
-No stage has frontend rows yet.
+Frontend rows live in the feature files: stage 1, F-005; stage 2, F-002 and F-006.

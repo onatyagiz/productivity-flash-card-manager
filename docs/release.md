@@ -24,10 +24,10 @@ Checked 2026-12-06.
 | Account | Used for | Status |
 |---|---|---|
 | GitHub, `onatyagiz` | The code repository; the private personal notes repository `onatyagiz/productivity-personal-notes` | Both exist; the personal repo is the `origin` remote of `~/.claude/personal` |
-| Google | Google Drive, through Drive for Desktop: the taxonomy file, and the second source file of plan item 4 | In use |
+| Google | Google Drive, through Drive for Desktop: the taxonomy file and its version history, and the second source file (F-002) | In use |
 | Anthropic, OpenAI, Google AI Studio (Gemini) | LLM proposals on the Review tab, billed per call | Which keys are set is shown on the Config tab (`docs/product.md`, L8), not recorded here |
 | Anki desktop, with the AnkiConnect add-on (code 2055492159 on ankiweb.net) | Import, migrate, review | Installed |
-| claude.ai | The Claude Design project; plan items 1 and 4 (Claude web writes cards) | In use |
+| claude.ai | The Claude Design project; Claude web writes cards (F-002, F-004) | In use |
 
 ## Builds and distribution
 
@@ -48,7 +48,7 @@ No crash reporting or telemetry, and none is to be set up: there is one user, at
 - **Exit codes** of every CLI command (`docs/product.md`, How to read the cases).
 - **The log file**, `~/.local/state/flashcards/flashcards.log` by default, readable on the Logs tab or with `flashcards logs --skip` / `--error`.
 - **The status banner** of each web UI run (`docs/product.md`, U1).
-- **The personal repo's history**: every sync, migrate, taxonomy edit and review write leaves a commit whose message carries its summary (`docs/backend.md`, Write paths).
+- **The personal repo's history**: every sync, migrate and review write leaves a commit whose message carries its summary (`docs/backend.md`, Write paths). A taxonomy edit runs the same commit, but git holds only the taxonomy's symlink, so the taxonomy's own history is Google Drive's version history (`docs/backend.md`, The data model).
 
 ## Operations
 

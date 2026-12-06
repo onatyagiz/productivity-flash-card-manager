@@ -26,9 +26,9 @@ One page, a run bar and four tabs. Status has two parts: whether a design exists
 | # | Screen | Design | Preview | Built |
 |---|---|---|---|---|
 | 1 | Run bar, tabs, status banner and More… menu: the frame on every tab | Locked | `02-run-bar.html`, `03-status-banner.html`, `07-full-page.html` | Shipped |
-| 2 | Config tab: Source, Behaviour & logging, LLM API keys | Locked for Source and Behaviour & logging; not yet designed for the Taxonomy file field, Unknown category and the LLM API keys card | `04-config-form.html` | Shipped |
-| 3 | Decks tab: Approved decks with Suggest, Move cards between decks, Proposed decks, Categories | Not yet designed: the preview draws the earlier single deck-allowlist panel, which the taxonomy replaced | `05-decks-panel.html` (superseded) | Shipped |
-| 4 | Review tab: flagged list with filters, classify, Q/A editor with Propose, drafts panel | Not yet designed | none | Shipped |
+| 2 | Config tab: Source, Behaviour & logging, LLM API keys | Locked for Source and Behaviour & logging; for the Taxonomy file field, Unknown category and the LLM API keys card, the shipped screen is the reference | `04-config-form.html`, which lacks those three parts | Shipped |
+| 3 | Decks tab: Approved decks with Suggest, Move cards between decks, Proposed decks, Categories | The shipped screen is the reference | `05-decks-panel.html`, which draws the earlier single deck-allowlist panel the taxonomy replaced | Shipped |
+| 4 | Review tab: flagged list with filters, classify, Q/A editor with Propose, drafts panel | The shipped screen is the reference | none | Shipped |
 | 5 | Logs tab | Locked | `06-logs-panel.html` | Shipped |
 | – | macOS file dialog, browser confirm, Terminal window of the Desktop app | Out of scope: system surfaces | – | – |
 
@@ -38,7 +38,7 @@ Where the build and a locked design differ:
 - **2.** Ships a Browse… button beside the source, taxonomy, log and keys paths (the native macOS dialog, `docs/product.md`, U5); the design's plain text input predates it.
 - **5.** Ships `Refresh`, `Copy` and the three filters. The preview's `Open in editor`, `Clear log` and run-output section are not built (`docs/product.md`, Not built, deferred, and later); run output shows in the banner instead.
 
-OPEN: for screens shipped ahead of a design (2 in part, 3 and 4), whether the shipped screen becomes the reference and its previews are drawn from it, or the screens are designed afresh first. Until then, screens 3 and 4 have no design to be checked against. Screen 4's styles were added only to the shipped stylesheet, `src/flashcards/webui/static/app.css`, so it no longer matches `design/styles/app.css` as `CLAUDE.md`, Stack, requires.
+Screens shipped ahead of a design (2 in part, 3 and 4) take the shipped screen as their design reference, decided 2026-12-06: where a preview and the shipped screen differ, the shipped screen wins, and the preview is redrawn from it rather than the screen designed afresh (F-007). Until a screen's preview is redrawn, a change to it is checked against the running page and the tokens above. Screen 4's styles were added only to the shipped stylesheet, `src/flashcards/webui/static/app.css`, so it does not yet match `design/styles/app.css` as `CLAUDE.md`, Stack, requires (`docs/tasks.md`, Corrections to apply, C7).
 
 ## Reading the designs
 

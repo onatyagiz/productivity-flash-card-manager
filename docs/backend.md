@@ -8,7 +8,7 @@
 
 There is no database. The records are files the person owns, plus the Anki collection reached through AnkiConnect.
 
-**The card block**, in the source Markdown file (default `~/.claude/personal/new-concepts.md`; resolution order in `docs/product.md`, C1). One block is one card:
+**The card block**, in the source Markdown file (default `~/.claude/personal/new-concepts.md`). The resolution order is the code's: `docs/product.md`, C1, states it. With several source files (F-002), every command that works on the source file runs over all of them at once, with no picker, and a write goes to the file that holds the block it changes (`docs/product.md`, Scope: build only this). One block is one card:
 
 ```markdown
 **Q:** What is a Pull Request (PR)?
@@ -28,7 +28,7 @@ There is no database. The records are files the person owns, plus the Anki colle
 | `Added` | Date the agent wrote the card | – |
 | `Imported` | Empty or absent: pending. A date: in Anki | – |
 
-The four metadata lines are declared in `src/flashcards/formats/default.json`; another JSON file there defines another format for `reformat --format`. The parser accepts the metadata lines in any order; whether to enforce one is plan decision D7 (`docs/product.md`, Not built, deferred, and later). Line positions are derived on every parse and never stored.
+The four metadata lines are declared in `src/flashcards/formats/default.json`; another JSON file there defines another format for `reformat --format`. The parser accepts the metadata lines in any order; whether to enforce one is decision D7 (`docs/product.md`, Not built, deferred, and later). Line positions are derived on every parse and never stored.
 
 **The taxonomy** (`taxonomy_file`, default `~/.claude/personal/taxonomy.toml`, which is a symlink to `My Drive/16- To process/taxonomy.toml` on Google Drive):
 
@@ -57,7 +57,7 @@ Written by the tool in the key order of `config.example.toml`. A leftover `deck_
 
 **The log file**: appended, never rotated, one line per record, `<date> <time> <LEVEL> <message>`.
 
-**The personal repo**: the directory holding the taxonomy path (`~/.claude/personal`), a git repository with a private GitHub remote (`docs/release.md`, Accounts). Because `taxonomy.toml` there is a symlink, the repo versions the link, not the taxonomy's contents; Google Drive versions those.
+**The personal repo**: the directory holding the taxonomy path (`~/.claude/personal`), a git repository with a private GitHub remote (`docs/release.md`, Accounts). `taxonomy.toml` there is a symlink to the file on Google Drive, so git holds only the link and never the taxonomy's contents. The taxonomy's history is Google Drive's version history, not git's. The local notes file is a plain file in the repository, so git does hold its history.
 
 **Anki** (external, reached only through AnkiConnect): Basic notes (Front, Back), one card per note, a deck, tags, a flag (0 to 7) and a queue per card. Actions used: `version`, `deckNames`, `createDeck`, `addNote`, `findNotes`, `findCards`, `cardsInfo`, `changeDeck`, `updateNoteFields`, `setSpecificValueOfCard` (the `flags` key only), `deleteNotes`, and `replaceTagsInAllNotes` (the one-off script, `docs/product.md`, N3).
 
@@ -89,18 +89,20 @@ Every action that writes, what it checks first, what it writes, its commit messa
 | `sync` | Pull (G3); parse; validate; AnkiConnect answers | `addNote` per importable card; one atomic write of their `Imported:` dates | `flashcards sync: <summary>` | The second run finds nothing pending (S1); a run cut short is finished by S6 (S12) |
 | `sync --dry-run` | Parse; validate | Nothing | – | – |
 | `export-csv` | Parse; validate | The CSV file only | – | Overwrites the same CSV |
-| `mark-imported` | Parse; CSV match | One atomic write of dates | – | Imported cards are left alone |
+| `mark-imported` | Parse; with a CSV, the CSV match; without one, validate against the taxonomy (E4) | One atomic write of dates | – | Imported cards are left alone |
 | `reformat` | Parse; format file | One atomic write | – | Nothing is missing the second time |
 | `migrate --apply` (CLI, UI) | Pull; re-plan; target approved; not busy (UI) | One `changeDeck` batch; one atomic write of `Deck:` lines | `flashcards migrate: <from> -> <to> (moved=<n> rewritten=<n>)` | The second run finds nothing in FROM and is refused (M5) |
-| Deck add, promote, remove, reject; category add, remove | Pull (CLI `decks add` and `decks remove` only); the name exists or not | The whole taxonomy file | `taxonomy: approve deck '<deck>'`, `taxonomy: remove deck '<deck>'`, `taxonomy: reject deck '<deck>'`, `taxonomy: add category '<category>'`, `taxonomy: remove category '<category>'` | Refused as already present or not found (X11 to X14) |
+| Deck add, promote, remove, reject; category add, remove | Pull (G3), from the CLI and the web UI alike; the name exists or not | The whole taxonomy file | `taxonomy: approve deck '<deck>'`, `taxonomy: remove deck '<deck>'`, `taxonomy: reject deck '<deck>'`, `taxonomy: add category '<category>'`, `taxonomy: remove category '<category>'` | Refused as already present or not found (X11 to X14) |
 | Config save, `config set`, `config init` | Every value validated before the file is opened (C4); init refuses an existing file without `--force` | The whole config file | – | Same content |
 | Classify (R3) | Flag 1 to 3; not busy | The card's flag | – | Same flag |
 | Clear flag (R6) | Not busy | The card's flag, 0 | – | Same flag |
 | Save rewrite (R4) | Pull; not busy; note resolved by old Front | Atomic write of the block's Q and A; `updateNoteFields`; flag 0 | `flashcards review: rewrite '<question>'` | The old Front no longer resolves, so it is refused (R5) |
-| Accept prereqs (R9) | Pull; not busy; every draft complete | Atomic append of pending blocks; flag 0 | `flashcards review: <n> prereq card(s)` | Not safe: the drafts are appended again. The UI closes the drafts panel on success; a second copy warns as P7 and meets S6 on import |
+| Accept prereqs (R9) | Pull; not busy; the card still flagged Prereq; every draft complete | Atomic append of pending blocks; flag 0 | `flashcards review: <n> prereq card(s)` | The first Accept cleared the flag, so the second is refused before writing (R9) |
 | Accept split (R10) | Pull; not busy; drafts complete; note resolved | One atomic write: block removed, drafts appended; then `deleteNotes` | `flashcards review: split '<question>' into <n> card(s)` | The note is gone, so the second is refused (R5) before writing |
 | Save keys (L8) | Key names known | The keys file, mode 600 | – | Same content |
 | Category cleanup (N3) | Pull with `--apply` | Category lines; with `--anki`, tag renames in every note | `cleanup: migrate categories to taxonomy names` | The second run changes nothing |
+
+A taxonomy edit's commit holds no taxonomy change, since git holds only the taxonomy's symlink (The data model); it carries whatever else is uncommitted in the directory, or nothing (`docs/product.md`, G7).
 
 ## Auth, and account deletion
 
@@ -121,7 +123,9 @@ Nothing else deletes. Removing a deck or category from the taxonomy deletes no c
 
 One environment, as `CLAUDE.md`, Stack, Environments, records: the person's Mac, with the live Anki collection, the live notes file and the live taxonomy. Tests never touch any of them: they use the fake AnkiConnect client and temporary files and repositories.
 
-Read-only commands (`check`, `sync --dry-run`, `migrate` without `--apply`, `decks list`, `decks suggest`, `logs`, `config show`) change nothing. Every other command writes to live data. OPEN: whether an agent may run a writing command against the live data, for example to see a change working, or whether only the person does.
+Read-only commands (`check`, `sync --dry-run`, `migrate` without `--apply`, `decks list`, `decks suggest`, `logs`, `config show`) change nothing. Every other command writes to live data.
+
+Who runs what, decided 2026-12-06: the build agents, the implementer and the evaluator, run only the test suite and dry runs (the read-only commands above), and write only temporary files. A command that writes the live Anki collection or the live notes file is run by the person. An agent that writes cards, such as Claude Code appending a card block to the notes file as it works, is the normal input path (`docs/product.md`, Scope: build only this, step 1), not a build agent, and is unaffected.
 
 ## Keys and secrets
 
@@ -167,4 +171,4 @@ The test command and the one-test command are in `CLAUDE.md`, Stack. Tests live 
 
 ## Stage notes
 
-No stage has backend rows yet.
+Backend rows live in the feature files: stage 1, F-005; stage 2, F-002 and F-006; stage 3, F-003; stage 4, F-004.
