@@ -5,28 +5,135 @@
 <!-- /template:doc-rules -->
 
 ## What this document covers
-*The boundary with `docs/design.md` (what it looks like) and `docs/product.md` (what it does and says). This document holds how the client is built and where things surface.*
+
+The client is the web control panel: one page served by `flashcards ui`. `docs/design.md` owns what it looks like and numbers its screens; `docs/product.md` owns what it does and every string it shows. This document holds how the page is built, how a person moves through it, and where each case surfaces. The CLI has no client beyond its printed output, which `docs/product.md` specifies case by case.
 
 ## Stack on the client
-*Framework, routing, styling, state. Each a closed decision, matching `CLAUDE.md`, Stack.*
+
+The stack is closed in `CLAUDE.md`, Stack (stdlib `http.server`, static HTML, CSS and vanilla JavaScript, no framework, no build step). Within it:
+
+- **Files.** `src/flashcards/webui/static/index.html` (all markup, every panel present from the start), `app.js` (one strict-mode IIFE), `app.css` (the design system, verbatim from `design/`).
+- **Routing.** None. Tabs show and hide their panel with the `hidden` attribute; the URL never changes.
+- **Styling.** Only the classes and tokens of `docs/design.md`, Visual language. No inline styles beyond layout one-offs already in `index.html`.
+- **State.** One in-memory `state` object: the saved config, the dirty flag, the busy flag, the active log and review filters, the loaded review cards, the selected card and its original Front, the open drafts, the approved decks. The server is the source of truth: after every action the affected payload is fetched again rather than patched locally.
+- **Server.** `webui/server.py` holds no flashcard logic: it translates HTTP into the same settings and command calls the CLI makes, so the page and the CLI behave alike. A rule from the 2026-08-04 settings UI design.
+- **Server calls.** Same-origin JSON through one `api()` helper; a non-2xx reply becomes an error carrying the body's `error` text. Long jobs start with `POST /api/run/<command>` and are followed by polling `GET /api/run/status` every 400 ms until the job is no longer busy.
 
 ## The navigation model
-*The tabs or routes, the cold-open path, how screens are reached and dismissed. One dismiss pattern, named.*
+
+The run bar (screen 1) stays at the top of every tab. Below it, four tabs: Config (2), Decks (3), Review (4), Logs (5). The More… menu in the run bar closes itself when an item is chosen, so it does not cover the banner.
+
+Cold open: the page opens on Config. It then loads, in this order, the config, the API-key status, decks, categories, the Move cards deck lists, the flagged cards, and the log. The first failure stops the rest and shows U8. The Review tab fetches its list again on every switch to it.
+
+Nothing is modal except the browser's confirm dialog. The one dismiss pattern is **Cancel hides the inline sub-panel**: the migrate preview and the drafts panel close with their Cancel button, and also when their inputs change. The status banner has no close; the next banner replaces it.
 
 ## Surfacing patterns
-*The two or three ways a result or a failure is shown (a sheet, an inline state, navigation as the answer), each named once so cases can refer to them.*
+
+- **Banner.** The status banner under the tabs: a title and a monospace detail, styled neutral, ok, warn or err. Every action's result and every server error lands here, with the server's message as the detail.
+- **Inline hint.** A hint line under the control that caused it, for results that belong to one control: Propose, Test connection, key status, the suggestion box, the migrate summary and warnings.
+- **Panel swap.** A panel that needs Anki replaces its form with the error message and a Start Anki button when AnkiConnect does not answer.
+- **Confirm.** The browser's confirm dialog before anything destructive or irreversible, and before a run with unsaved config.
+- **Disabled control.** A control that cannot act yet is disabled rather than refused afterwards: Save while clean, Preview while the decks are equal or empty, Accept while a draft is incomplete, the run buttons while a job runs.
+- **Run output.** What a run job logs, shown as the banner's detail and kept in the log file for the Logs tab. CLI runs print the same lines to stderr.
 
 ## Failure case surfacing
-*A table: case ID from `docs/product.md`, where it surfaces, which pattern. The copy is taken from the product document, not repeated here.*
+
+Case IDs and copy are in `docs/product.md`, Cases.
+
+| Case | Where | Pattern |
+|---|---|---|
+| P1–P10, S1–S9, S12 | Check, Sync, Sync (dry-run) in the run bar | Run output; banner kind per U1 |
+| X2 | Run output; the proposed deck's row on screen 3 shows `<n> card(s) held` | Run output, badge |
+| X8 | Page load (Decks data); inside a run, its own copy, exit 2 (U3) | Banner (U8); run output |
+| X9 | Check and Sync in the run bar | Run output |
+| X10, X11, X14 | Screen 3, after the action | Banner |
+| X12, X13 | Screen 3: confirm first, then the result | Confirm, banner. A failed Remove of an approved deck, and a failed Add from the suggestion box (X11), show their failure banner with the server's message as the detail |
+| X15 | Screen 3, suggestion box | Inline hint |
+| X16 | Screen 3, the empty list | Empty-state row |
+| S10 | Start Anki in the run bar; first line of every UI sync | Run output |
+| S11, E1–E4, N2, N3, M3–M7 on the CLI, C3, C5, L9 on the CLI, U7 | Terminal only | – |
+| N1 | Reformat old entries in More… | Run output (the diff) |
+| M1, M6, M7 | Screen 3, under Preview | Inline hint |
+| M2, M4, M5, M9 | Screen 3 | Banner (`Cards moved`, `Preview failed`, `Migration failed`) |
+| M3 | Screen 3, Preview | Disabled control |
+| M8 | Screen 3, Move cards panel | Panel swap |
+| R1 | Screen 4 list, filter chips, tab badge | – |
+| R2 | Screen 4 | Panel swap |
+| R3–R7, R9, R10 | Screen 4, after the action | Banner; R10 confirms first; R9 and R10 Accept is a disabled control until drafts are complete |
+| R4 orphan | Screen 4, under the editor | Inline hint |
+| R8 | Not reachable from the page | – |
+| L1–L7 from Propose | Screen 4, under Propose | Inline hint |
+| L4–L7 from Test connection, L9 | Screen 2, under Test connection | Inline hint |
+| L8 | Screen 2, key status and hint; result | Inline hint, banner |
+| G3–G7 inside a run | Run output; G4, G5 and G6 show their own copy and the run exits 2, as on the CLI (U3) | Run output |
+| G4–G6 from a taxonomy, migrate or review action | The action's failure banner | Banner |
+| C1, C2 | Inside a run; the suggestion box; the Review panel (shown with Start Anki, though Anki is not the problem) | Run output, inline hint, panel swap |
+| C4, C6 | Screen 2, Save | Banner (`Save failed`, `Config saved`); Save is a disabled control while clean |
+| U1–U3 | Run bar | Banner, run output |
+| U4 | Any run with unsaved config | Confirm |
+| U5 | Screen 2, Browse… | Banner on failure; cancel is silent |
+| U6 | Screen 5 log pane | Inline message in the pane |
+| U8, U9 | Any | Banner |
 
 ## The flows
-*One subsection per flow, screen by screen, naming each screen by its inventory number.*
+
+Screens are named by their number in `docs/design.md`, Screen inventory.
+
+### Run a command
+1. On any screen, press Check, Sync, Sync (dry-run), Start Anki, or Reformat old entries under More… (screen 1).
+2. With unsaved config, confirm (U4): OK saves then runs, Cancel stays.
+3. The run buttons disable; the banner shows `Running…`, then the last three output lines while polling.
+4. The final banner follows U1. The log (5), decks (3), Move cards lists (3) and flagged list (4) are fetched again.
+
+### Edit and save the config
+1. Screen 2. Any edit marks the form unsaved and turns `Saved` into `Save`.
+2. Browse… opens the macOS file dialog for that path (U5).
+3. Save validates on the server (C4) and shows `Config saved`, or `Save failed` with the reason.
+4. Reset to defaults fills the form with the defaults, unsaved.
+
+### Set and test the LLM API keys
+1. Screen 2, LLM API keys card. Paste a key into a provider field.
+2. Save keys: the fields clear, the status shows `set (…<last 4>)` (L8).
+3. Test connection: the default model replies under the button (L9).
+
+### Manage decks and categories
+1. Screen 3. Add or Remove an approved deck (X11, X12), or Suggest from source and Add a suggestion (X15).
+2. Promote or Reject a proposed deck (X10, X13).
+3. Add or Remove a category (X14).
+4. After each, the lists and the Decks tab count (approved plus proposed) are fetched again.
+
+### Move cards between decks
+1. Screen 3, Move cards between decks. From lists Anki's decks; To lists approved decks only.
+2. Preview (M1) shows the counts and any warnings; the apply button is labelled `Move <n> card(s)`.
+3. Changing either deck, or Cancel, hides the preview.
+4. Move applies (M2) and shows `Cards moved`; decks, the deck lists and the log are fetched again.
+
+### Review a flagged card
+1. Screen 4. Filter with the chips; select a row. The editor loads its Q and A, clears the guidance, closes any drafts.
+2. Classify with Split, Prereq or Rewrite (R3). The Propose button follows the class.
+3. Rewrite path: Propose rewrite fills the editor (L1); edit; Save rewrite (R4).
+4. Prereq and Split paths: Propose opens the drafts panel (L2); edit, add or remove drafts; Accept (R9), or confirm and Accept (R10).
+5. Clear flag (R6) at any point.
+6. After a save, accept or clear, the editor closes and the list is fetched again.
+
+### Read the log
+1. Screen 5. Pick All, SKIP or ERROR; Refresh fetches again; Copy puts the pane on the clipboard (U6).
 
 ## Permissions and platform requirements
-*Camera, notifications, sign-in providers, and the purpose strings the stores require, each pointing at the rule in `docs/release.md` that demands it.*
+
+No camera, notifications, sign-in or store purpose strings: the tool is not distributed through a store (`docs/release.md`, Store rules that are build requirements).
+
+- The page runs in any current browser on the same Mac, at `http://127.0.0.1:<port>/`. Copy uses the clipboard API, which the browser allows on the loopback address.
+- Browse… and Start Anki need macOS: the server runs `osascript` and `open -a Anki` (U5, S10). Elsewhere they fail with their copy.
+- The Desktop app drives Terminal through AppleScript; first launch may need the Gatekeeper approval in `docs/release.md`, F5.
 
 ## Tests
-*Where the client tests live, what each file covers, and how a screen's behaviour is asserted: what it renders, the strings from `docs/product.md` as written, and where a case surfaces. A screen's test is written before the screen, from its design and its cases.*
+
+- `tests/test_webui_static.py` reads `index.html`, `app.js` and `app.css` as text and asserts structure and wiring: every tab targets a panel and only the selected one starts visible; `hidden` outranks the layout classes; every run button names a command the server accepts; the Move cards, Review, drafts and key elements exist and start in the right state; `app.js` calls each endpoint; the split accept asks for confirmation; key inputs are password fields.
+- The server behind each screen is asserted over HTTP in `tests/test_webui_api.py`, `tests/test_webui_migrate.py` and `tests/test_webui_review.py` (`docs/backend.md`, Tests).
+- No JavaScript runs in the suite: there is no browser and no JS test runner. What `app.js` renders, the banners and the copy it builds are checked by hand (the rows marked "by hand" in `docs/qa.md`, The cases as a checklist).
+- A screen change starts with its static assertions, written from its design and its cases before the markup or script changes. Copy is asserted as written in `docs/product.md` wherever a test touches it.
 
 ## Stage notes
-*One subsection per stage: what the frontend rows of that stage deliver, and anything a screen needs from the backend that is not yet specified there.*
+
+Frontend rows live in the feature files: stage 1, F-005; stage 2, F-002 and F-006.
