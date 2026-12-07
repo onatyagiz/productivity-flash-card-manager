@@ -82,7 +82,7 @@ Every case in `docs/product.md`, Cases. Tests are named `file::test`; a file alo
 | E1 | `test_csv_export.py` | Header and rows; source unchanged |
 | E2 | `test_csv_export.py::test_empty_pending_set`, `test_csv_export.py::test_only_invalid_pending_writes_header_only` | Header only |
 | E3 | `test_mark_imported.py` (from CSV, absent, unknown, idempotent, default date) | Only matched pending cards marked |
-| E4 | `test_mark_imported.py::test_without_csv_marks_all_pending` | Importable pending cards marked; invalid and held cards left pending (C9) |
+| E4 | `test_mark_imported.py`, F-005-B5's tests (a new three-card test, and the former `test_without_csv_marks_all_pending` reworked into the corrected E4) | Importable pending cards marked; invalid and held cards left pending (C9) |
 | N1 | `test_reformat.py`, `test_webui_api.py::test_reformat_*` | Missing lines added, nothing else changed; diff in the run output |
 | N2 | `test_card_format.py::test_unknown_format_names_the_alternatives`, `test_card_format.py::test_rejects_names_that_escape_the_formats_directory` | Each message |
 | N3 | `test_category_cleanup.py` | Dry run writes nothing; second run changes nothing |

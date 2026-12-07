@@ -44,10 +44,10 @@ Case IDs and copy are in `docs/product.md`, Cases.
 |---|---|---|
 | P1–P10, S1–S9, S12 | Check, Sync, Sync (dry-run) in the run bar | Run output; banner kind per U1 |
 | X2 | Run output; the proposed deck's row on screen 3 shows `<n> card(s) held` | Run output, badge |
-| X8 | Page load (Decks data); inside a run as `Unexpected error: …` | Banner (U8); run output |
+| X8 | Page load (Decks data); inside a run, its own copy, exit 2 (U3) | Banner (U8); run output |
 | X9 | Check and Sync in the run bar | Run output |
 | X10, X11, X14 | Screen 3, after the action | Banner |
-| X12, X13 | Screen 3: confirm first, then the result | Confirm, banner. A failed Remove of an approved deck, and a failed Add from the suggestion box, are not caught and show nothing |
+| X12, X13 | Screen 3: confirm first, then the result | Confirm, banner. A failed Remove of an approved deck, and a failed Add from the suggestion box (X11), show their failure banner with the server's message as the detail |
 | X15 | Screen 3, suggestion box | Inline hint |
 | X16 | Screen 3, the empty list | Empty-state row |
 | S10 | Start Anki in the run bar; first line of every UI sync | Run output |
@@ -65,7 +65,7 @@ Case IDs and copy are in `docs/product.md`, Cases.
 | L1–L7 from Propose | Screen 4, under Propose | Inline hint |
 | L4–L7 from Test connection, L9 | Screen 2, under Test connection | Inline hint |
 | L8 | Screen 2, key status and hint; result | Inline hint, banner |
-| G3–G7 inside a run | Run output; G4 and G6 show as `Unexpected error: …` | Run output |
+| G3–G7 inside a run | Run output; G4, G5 and G6 show their own copy and the run exits 2, as on the CLI (U3) | Run output |
 | G4–G6 from a taxonomy, migrate or review action | The action's failure banner | Banner |
 | C1, C2 | Inside a run; the suggestion box; the Review panel (shown with Start Anki, though Anki is not the problem) | Run output, inline hint, panel swap |
 | C4, C6 | Screen 2, Save | Banner (`Save failed`, `Config saved`); Save is a disabled control while clean |

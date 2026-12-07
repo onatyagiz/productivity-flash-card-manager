@@ -3,7 +3,7 @@ id: F-002
 title: Second source file on Google Drive
 stage: 2
 gate: human_test
-depends_on: F-001
+depends_on: F-001, F-005
 gate_passed:
 ---
 

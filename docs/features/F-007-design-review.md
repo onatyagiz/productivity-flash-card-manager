@@ -3,7 +3,7 @@ id: F-007
 title: Design review of shipped screens
 stage: 5
 gate: human_test
-depends_on: F-001
+depends_on: F-001, F-005
 gate_passed:
 ---
 

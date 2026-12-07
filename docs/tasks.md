@@ -31,7 +31,7 @@ Each stage delivers something a person can see hold. A feature names its stage i
 <!-- generated:index -->
 | Stage | Feature | Gate | Tasks | Status |
 |---|---|---|---|---|
-| 1 | F-001 Baseline under the template | auto | 0/1 done | not started |
+| 1 | F-001 Baseline under the template | auto | 0/3 done | not started |
 | 1 | F-005 Corrections | auto | 0/15 done | not started |
 | 2 | F-002 Second source file on Google Drive | human_test | 0/8 done | not started |
 | 2 | F-006 Paste inbox | human_test | 0/4 done | not started |
@@ -41,11 +41,11 @@ Each stage delivers something a person can see hold. A feature names its stage i
 
 Ready to start: F-001 Baseline under the template.
 
-Waves, by dependency: 1: F-001; 2: F-002, F-004, F-005, F-006, F-007; 3: F-003.
+Waves, by dependency: 1: F-001; 2: F-004, F-005; 3: F-002, F-006, F-007; 4: F-003.
 
-Longest chain: F-001, F-006, F-003 (3 features).
+Longest chain: F-001, F-005, F-006, F-003 (4 features).
 
-Hubs: F-001 (6 dependants, gated auto; consider human_approve).
+Hubs: F-001 (6 dependants, gated auto; consider human_approve), F-005 (3 dependants, gated auto; consider human_approve).
 
 Graph: `docs/graph.md`.
 <!-- /generated:index -->
@@ -75,7 +75,7 @@ Live items only. Applied ones are struck from this list, not kept. Every correct
 | C1 | Reset to defaults on the Config tab empties the Keys file field instead of filling the default `~/.config/flashcards/llm-keys.env`, so a Save after it writes `keys_file = ""`. `docs/product.md`, C6, says Reset fills the form with the built-in defaults. | Frontend | F-005-F1 | accepted |
 | C2 | Save rewrite on an Anki-only card does not refuse an empty question or answer. The empty-field check sits in the Markdown write, which an orphan skips, so the empty field is sent to Anki. `docs/product.md`, R4, says both fields must be non-empty. | Backend | F-005-B1 | accepted |
 | C3 | In the web page, a failed Remove of an approved deck, and a failed Add from the suggestion box, show nothing, because neither call is caught. Every server error belongs in a banner (`docs/frontend.md`, Surfacing patterns). The failure copy is `Could not remove deck` (`docs/product.md`, X12, written 2026-12-06) and `Could not add deck` (X11). | Frontend | F-005-F2 | accepted |
-| C4 | Inside a web run (Check, Sync, Sync (dry-run), Reformat), git errors (G4 to G6) and taxonomy errors (X8) show as `Unexpected error: <e>` and exit 1. Their cases give their own copy and exit 2, which the CLI already does. `docs/product.md`, U3, and `docs/frontend.md`, Failure case surfacing, describe the present behaviour and change with the fix. | Backend | F-005-B2 | accepted |
+| C4 | Inside a web run (Check, Sync, Sync (dry-run), Reformat), git errors (G4 to G6) and taxonomy errors (X8) show as `Unexpected error: <e>` and exit 1. Their cases give their own copy and exit 2, which the CLI already does. `docs/product.md`, U3, and `docs/frontend.md`, Failure case surfacing, state the intended behaviour (rewritten 2026-12-07). | Backend | F-005-B2 | accepted |
 | C5 | `README.md` says the suite has 221 tests; it has 470 (`docs/qa.md`, How work is checked). | Testing | F-005-T1 | accepted |
 | C6 | `.env.example` lists no variable. It holds two comment lines, the first a sentence pasted from the Secrets line of `CLAUDE.md`, and no `ANTHROPIC_API_KEY=`, `OPENAI_API_KEY=` or `GEMINI_API_KEY=` line. `CLAUDE.md`, Stack, and `docs/backend.md`, Keys and secrets, say it lists the three names. | Backend | F-005-B3 | accepted |
 | C7 | `design/styles/app.css` lacks the Review section (`.review-list`, `.review-item*`, `.draft-list`, `.draft-item`, `textarea.input`) that the shipped `src/flashcards/webui/static/app.css` has, though `CLAUDE.md`, Stack, says app.css ships verbatim from `design/`. Apply it before any row that changes `design/styles/app.css` (F-002-D1, F-006-D1, F-007-D2 depend on it), or copying the design file over the shipped one would drop the Review styles. Related to `docs/design.md`, Screen inventory. | Design | F-005-D1 | accepted |
@@ -86,4 +86,4 @@ Live items only. Applied ones are struck from this list, not kept. Every correct
 | C12 | The reject-deck confirm says the cards stay held, but rejecting makes them unknown-deck cards. The confirm must say so: skipped under `"error"`, imported into a new Anki deck under `"warn"`. `docs/product.md`, X13, holds the new copy. | Frontend | F-005-F3 | accepted |
 | C13 | The web preview of a move ends "— details in Logs", but the preview writes no log lines. The sentence is dropped. `docs/product.md`, M7, holds the new copy. | Frontend | F-005-F4 | accepted |
 | C14 | The malformed proposed-deck warning is built (`src/flashcards/taxonomy.py`) but no command shows it. `check` and `sync` must print it. `docs/product.md`, X9. | Backend | F-005-B8 | accepted |
-| C15 | Files outside `docs/` cite documents deleted from `docs/` on 2026-12-06: `README.md` cites the old personal repo setup note (its content is `docs/release.md`, F6); `design/README.md` cites the old settings UI plan; the docstrings of `src/flashcards/deck_migration.py` and `src/flashcards/taxonomy.py` cite the old specs; and a Cursor rule in `.cursor/rules/` tells Cursor to update the old development plan on every ship, which would recreate it, so it is removed, since status lives in the feature files (`CLAUDE.md`, Working conventions). `CLAUDE.md`, Scope discipline, and `.claude/template-answers.json` cite the old plan too; those are the person's to edit, not a task row's. | Release | F-005-R1 | accepted |
+| C15 | Files outside `docs/` cite documents deleted from `docs/` on 2026-12-06: `README.md` cites the old personal repo setup note (its content is `docs/release.md`, F6); `design/README.md` cites the old settings UI plan; and the docstrings of `src/flashcards/deck_migration.py` and `src/flashcards/taxonomy.py` cite the old specs. `CLAUDE.md`, Scope discipline, and `.claude/template-answers.json` cite the old plan too; those are the person's to edit, not a task row's. | Release | F-005-R1 | accepted |

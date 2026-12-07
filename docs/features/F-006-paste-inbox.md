@@ -3,7 +3,7 @@ id: F-006
 title: Paste inbox
 stage: 2
 gate: human_test
-depends_on: F-001
+depends_on: F-001, F-005
 gate_passed:
 ---
 

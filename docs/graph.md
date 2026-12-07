@@ -13,11 +13,14 @@ flowchart LR
   F_007["F-007 Design review of shipped screens<br/>human_test, not started"]
   F_001 --> F_005
   F_001 --> F_002
+  F_005 --> F_002
   F_001 --> F_006
+  F_005 --> F_006
   F_001 --> F_003
   F_006 --> F_003
   F_001 --> F_004
   F_001 --> F_007
+  F_005 --> F_007
   classDef done fill:#cfc
   classDef progress fill:#ffc
   classDef awaiting fill:#ccf

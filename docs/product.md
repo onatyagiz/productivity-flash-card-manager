@@ -576,8 +576,8 @@ Errors win over held: a card on a proposed deck that also has an error is invali
 
 ### U3. Run fails inside the job
 - **When:** the job raises.
-- **Does:** the job ends failed. AnkiConnect errors exit 1; config, settings and format errors exit 2; anything else exits 1.
-- **Copy:** the error's own copy; anything else `Unexpected error: <e>`.
+- **Does:** the job ends failed, with the exit code the same command gives on the CLI. AnkiConnect errors exit 1. Config, settings and format errors exit 2, and so do a taxonomy file that is missing or broken (X8) and a personal-repo failure at pull or commit time (G4, G5, G6). Only an exception none of these cases names is unexpected, and it exits 1.
+- **Copy:** the error's own copy, the same the CLI prints for it: for a taxonomy or personal-repo error, the X8, G4, G5 or G6 copy. `Unexpected error: <e>` is shown only for an unexpected exception, never for one of the cases above.
 
 ### U4. Unsaved config before a run
 - **When:** a run is started with unsaved Config edits.
