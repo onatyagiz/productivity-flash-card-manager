@@ -314,6 +314,8 @@ def test_review_replace_anki_only_card_appends_one_draft_and_deletes_the_note(
     assert appended.count("**Q:**") == 1
     assert e.events == ["pull", "findDuplicate", "notesInfo", "deleteNotes",
                         "commit"]
+    assert e.client.note_deletions == [[50]]
+    assert 5 not in [c["cardId"] for c in e.client.cards]
     assert _git(e.repo, "log", "-1", "--format=%s").strip().endswith(
         "with 1 card(s)")
 
