@@ -80,6 +80,10 @@ class AnkiClient:
         # IDs must stay numeric: AnkiConnect returns empty entries for strings.
         return self.invoke("cardsInfo", cards=[int(i) for i in card_ids])
 
+    def notes_info(self, note_ids: list[int]) -> list[dict]:
+        # cardsInfo carries no tags; notesInfo does. IDs must stay numeric.
+        return self.invoke("notesInfo", notes=[int(i) for i in note_ids])
+
     def change_deck(self, card_ids: list[int], deck: str) -> None:
         # changeDeck preserves all scheduling state and creates `deck` if
         # missing; one batch per migration.

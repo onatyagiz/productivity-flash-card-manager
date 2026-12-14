@@ -614,7 +614,9 @@ def create_server(
                         source = resolve_source(None, config)
                         cards, _, _ = parse_file(source)
                         client = AnkiClient(config.anki_connect_url)
-                        rows = fetch_flagged(client, cards)
+                        taxonomy = load_taxonomy(config.taxonomy_file)
+                        rows = fetch_flagged(
+                            client, cards, taxonomy.categories)
                     except (ConfigError, SettingsError) as e:
                         self._json_error(400, str(e))
                         return

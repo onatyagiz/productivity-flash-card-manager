@@ -41,6 +41,38 @@ def test_cards_info_keeps_ids_numeric():
     assert all(isinstance(i, int) for i in params["cards"])
 
 
+def test_notes_info_keeps_ids_numeric():
+    client = RecordingClient(result=[{"noteId": 101}, {"noteId": 102}])
+    client.notes_info(["101", 102])
+    assert client.calls == [("notesInfo", {"notes": [101, 102]})]
+
+
+def test_fake_notes_info_shape_matches_ankiconnect():
+    import pytest
+
+    from conftest import FakeAnkiClient
+
+    fake = FakeAnkiClient(cards=[
+        {"cardId": 1, "note": 101, "front": "Q", "back": "A", "deck": "D",
+         "queue": 2, "type": 2, "tags": ["Git", "leech"]},
+        {"cardId": 2, "front": "Q2", "deck": "D", "queue": 2, "type": 2},
+    ])
+    info = fake.notes_info([101, 2, 999])
+    assert info[0] == {
+        "noteId": 101,
+        "tags": ["Git", "leech"],
+        "fields": {"Front": {"value": "Q"}, "Back": {"value": "A"}},
+        "modelName": "Basic",
+        "cards": [1],
+    }
+    assert info[1]["noteId"] == 2 and info[1]["tags"] == []
+    assert info[2] == {}
+    assert fake.notes_info_calls == [[101, 2, 999]]
+    fake.unreachable = True
+    with pytest.raises(AnkiConnectError):
+        fake.notes_info([101])
+
+
 def test_change_deck_sends_one_batch():
     client = RecordingClient()
     client.change_deck([11, 22], "AI/ML")

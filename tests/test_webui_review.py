@@ -131,6 +131,28 @@ def test_get_flags_joins_markdown_and_orphans(rev):
     assert orphan["category"] == ""
 
 
+def test_get_flags_reads_anki_only_category_from_the_configured_taxonomy(rev):
+    tax = rev.source.parent / "taxonomy.toml"
+    tax.write_text(taxonomy_toml(
+        categories=("Git", "Container Runtimes"),
+        approved=("Software Engineering", "Psychology"),
+    ), encoding="utf-8")
+    for c in rev.client.cards[:2]:
+        c["tags"] = ["Container_Runtimes"]
+    rev.client.cards.append({
+        "cardId": 3, "note": 103, "front": "Two tags?", "back": "x",
+        "deck": "Psychology", "queue": 2, "type": 2, "flags": 2,
+        "tags": ["Git", "Container_Runtimes"],
+    })
+    status, payload = _request(rev.base, "GET", "/api/review/flags")
+    assert status == 200
+    by_id = {c["card_id"]: c for c in payload["cards"]}
+    assert by_id[2]["category"] == "Container Runtimes"
+    assert by_id[2]["deck"] == "Psychology"
+    assert by_id[1]["category"] == "Git"
+    assert by_id[3]["category"] == ""
+
+
 def test_get_flags_unreachable_anki_is_502(rev):
     rev.client.unreachable = True
     status, payload = _request(rev.base, "GET", "/api/review/flags")

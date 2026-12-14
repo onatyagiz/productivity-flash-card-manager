@@ -11,6 +11,7 @@ from pathlib import Path
 from .anki import AnkiClient
 from .deck_migration import QUEUE_LABELS
 from .models import Card
+from .validator import normalise_tag
 from .writeback import append_cards, delete_block, set_qa, write_file_atomic
 
 FLAG_QUERY = "-flag:0"
@@ -87,11 +88,31 @@ def list_flagged(md_cards: list[Card], anki_infos: list[dict]) -> list[FlaggedCa
     return rows
 
 
-def fetch_flagged(client: AnkiClient, md_cards: list[Card]) -> list[FlaggedCard]:
+def category_from_tags(tags: list[str], categories) -> str:
+    """The one taxonomy category a note's tags name, ignoring case; else ""."""
+    tag_keys = {str(t).casefold() for t in tags}
+    matches = [c for c in categories
+               if normalise_tag(c).casefold() in tag_keys]
+    return matches[0] if len(matches) == 1 else ""
+
+
+def fetch_flagged(
+    client: AnkiClient, md_cards: list[Card], categories=(),
+) -> list[FlaggedCard]:
     ids = client.find_cards(FLAG_QUERY)
     if not ids:
         return []
-    return list_flagged(md_cards, client.cards_info(ids))
+    rows = list_flagged(md_cards, client.cards_info(ids))
+    orphans = [r for r in rows if not r.in_markdown]
+    if orphans:
+        infos = client.notes_info(sorted({r.note_id for r in orphans}))
+        tags_by_note = {
+            int(i["noteId"]): i.get("tags") or [] for i in infos if i
+        }
+        for r in orphans:
+            r.category = category_from_tags(
+                tags_by_note.get(r.note_id, []), categories)
+    return rows
 
 
 def _resolve_note_id(client: AnkiClient, old_front: str) -> int:

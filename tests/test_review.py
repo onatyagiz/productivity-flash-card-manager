@@ -79,6 +79,46 @@ def test_list_joins_markdown_and_marks_orphans(valid_md):
     assert reserved.in_markdown is False
 
 
+def _card(cid, front, deck="Psychology", tags=()):
+    return {"cardId": cid, "note": cid + 100, "front": front, "back": "a",
+            "deck": deck, "queue": 2, "type": 2, "flags": 1,
+            "tags": list(tags)}
+
+
+def test_fetch_flagged_reads_anki_only_category_from_its_tag(valid_md, taxonomy):
+    md_cards, _, _ = parse_file(valid_md)
+    client = FakeAnkiClient(cards=[
+        _card(1, "What is a branch?", "Software Engineering", ["Cognition"]),
+        _card(2, "Orphan one?", tags=["Data_Engineering", "leech"]),
+        _card(6, "Orphan two?", tags=["data_engineering"]),
+    ])
+    rows = {r.card_id: r for r in
+            fetch_flagged(client, md_cards, taxonomy.categories)}
+    assert rows[2].category == "Data Engineering"
+    assert rows[2].to_dict()["category"] == "Data Engineering"
+    assert rows[2].deck == "Psychology"
+    assert rows[6].category == "Data Engineering"
+    assert rows[1].category == "Git"
+    assert client.notes_info_calls == [[102, 106]]
+
+
+def test_fetch_flagged_leaves_anki_only_category_empty_without_a_single_match():
+    categories = ["Git", "GIT", "Cognition", "Data Engineering",
+                  "Data_Engineering"]
+    client = FakeAnkiClient(cards=[
+        _card(1, "no tag?"),
+        _card(2, "unknown tag?", tags=["Philosophy_Of_Mind"]),
+        _card(3, "two categories?", tags=["Git", "Cognition"]),
+        _card(4, "two normalise alike?", tags=["Data_Engineering"]),
+        _card(5, "two match by case?", tags=["git"]),
+    ])
+    rows = fetch_flagged(client, [], categories)
+    assert len(rows) == 5
+    for r in rows:
+        assert r.category == ""
+        assert r.deck == "Psychology"
+
+
 def test_fetch_flagged_uses_any_flag_query():
     client = FakeAnkiClient(cards=_flagged_cards())
     rows = fetch_flagged(client, [])
