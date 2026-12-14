@@ -520,6 +520,20 @@ def test_accept_prereqs_replaces_the_card_and_commits(
         "flashcards review: 2 prereq card(s)"]
 
 
+def test_accept_prereqs_anki_only_card_takes_its_category_from_the_tag(rev):
+    rev.client.cards[1]["tags"] = ["DevOps"]
+    before = rev.source.read_text(encoding="utf-8")
+    status, payload = _request(rev.base, "POST", "/api/review/accept-prereqs", {
+        "card_id": 2, "old_front": "Anki-only orphan?",
+        "cards": PREREQ_BODY_DRAFTS,
+    })
+    assert status == 200
+    assert payload["in_markdown"] is False
+    text = rev.source.read_text(encoding="utf-8")
+    assert text.startswith(before)
+    assert text[len(before):].count("* **Category:** DevOps\n") == 2
+
+
 @pytest.mark.parametrize("missing", ["missing", "empty"])
 def test_accept_prereqs_without_old_front_is_refused_by_r8(
         rev, monkeypatch, missing):
