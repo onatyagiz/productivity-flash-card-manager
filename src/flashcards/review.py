@@ -329,5 +329,52 @@ def accept_split(
                        count=len(cards)), lines
 
 
+def validate_replace_drafts(cards) -> None:
+    """The draft check every replace makes: question, answer and deck."""
+    if not isinstance(cards, list) or not cards:
+        raise ReviewError("Need at least one card to accept.")
+    for card in cards:
+        for key in ("question", "answer", "deck"):
+            value = card.get(key) if isinstance(card, dict) else None
+            if not str(value or "").strip():
+                raise ReviewError(f"A draft card is missing its {key}.")
+
+
+def replace_card(
+    md_cards: list[Card],
+    lines: list[str],
+    client: AnkiClient,
+    path: Path,
+    *,
+    old_front: str,
+    cards: list[dict],
+    added: str,
+    categories=(),
+) -> tuple[SplitResult, list[str]]:
+    """Replace a card with drafts that all carry the original's Category.
+
+    One atomic Markdown write (original block out, drafts in), then the
+    irreversible Anki delete strictly last.
+    """
+    validate_replace_drafts(cards)
+    note_id = _resolve_note_id(client, old_front)
+    md_card = next((c for c in md_cards if c.question == old_front), None)
+    in_markdown = md_card is not None
+    if md_card is not None:
+        category = md_card.category
+    else:
+        info = (client.notes_info([note_id]) or [{}])[0] or {}
+        category = category_from_tags(info.get("tags") or [], categories)
+    drafts = [{**d, "category": category} for d in cards]
+    if md_card is not None:
+        lines = delete_block(lines, md_card)
+    lines = append_cards(lines, drafts, added=added, allow_empty_category=True)
+    write_file_atomic(path, lines)
+
+    client.delete_notes([note_id])
+    return SplitResult(note_id=note_id, in_markdown=in_markdown,
+                       count=len(cards)), lines
+
+
 def clear_flag(client: AnkiClient, card_id: int) -> None:
     client.set_card_flag(int(card_id), 0)

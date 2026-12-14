@@ -3,14 +3,20 @@ card, Anki-only cards included, and writes nothing."""
 
 from __future__ import annotations
 
+import io
 import json
+import subprocess
+from datetime import date
 
 import pytest
 
 import flashcards.cli as cli
 import flashcards.personal_repo as personal_repo
 from flashcards.cli import main
+from flashcards.anki import AnkiConnectError
 from flashcards.config import Config, save_config
+from flashcards.parser import parse_file, parse_lines
+from flashcards.personal_repo import PersonalRepoError
 
 from conftest import VALID_MD, FakeAnkiClient, taxonomy_toml
 
@@ -163,3 +169,294 @@ def test_review_list_source_or_taxonomy_error_exits_2_before_anki(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert expected in captured.err
+
+
+# ------------------------------------------------------------- review replace
+
+class EventClient(FakeAnkiClient):
+    """Records each Anki action in a shared list, and the file at deleteNotes."""
+
+    def __init__(self, *a, events, source, **k):
+        super().__init__(*a, **k)
+        self.events, self.source = events, source
+        self.text_at_delete = None
+        self.delete_error = None
+
+    def find_duplicate(self, front):
+        self.events.append("findDuplicate")
+        return super().find_duplicate(front)
+
+    def notes_info(self, note_ids):
+        self.events.append("notesInfo")
+        return super().notes_info(note_ids)
+
+    def delete_notes(self, note_ids):
+        self.events.append("deleteNotes")
+        self.text_at_delete = self.source.read_text(encoding="utf-8")
+        if self.delete_error is not None:
+            raise self.delete_error
+        return super().delete_notes(note_ids)
+
+
+def _git(repo, *args):
+    return subprocess.run(["git", "-C", str(repo), *args], check=True,
+                          capture_output=True, text=True).stdout
+
+
+@pytest.fixture
+def repo_env(tmp_path, monkeypatch):
+    repo = tmp_path / "personal"
+    repo.mkdir()
+    source = repo / "cards.md"
+    source.write_text(VALID_MD, encoding="utf-8")
+    taxonomy = repo / "taxonomy.toml"
+    taxonomy.write_text(
+        taxonomy_toml(categories=tuple(CATEGORIES), approved=tuple(DECKS)),
+        encoding="utf-8")
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.name", "Test")
+    _git(repo, "config", "user.email", "t@example.com")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "start")
+    config = tmp_path / "config.toml"
+    save_config(Config(source_file=str(source), taxonomy_file=str(taxonomy),
+                       log_file=""), config)
+
+    events = []
+    cards = _cards()
+    cards[0]["note"] = 101
+    client = EventClient(decks=list(DECKS), cards=cards, events=events,
+                         source=source)
+    real_pull, real_commit = personal_repo.pull_if_repo, personal_repo.commit_and_push_if_repo
+
+    def pull(d):
+        events.append("pull")
+        return real_pull(d)
+
+    class Hooks:
+        commit_error = None
+
+    def commit(d, msg):
+        events.append("commit")
+        if Hooks.commit_error is not None:
+            raise Hooks.commit_error
+        return real_commit(d, msg)
+
+    monkeypatch.setattr(cli, "AnkiClient", lambda url: client)
+    monkeypatch.setattr(cli, "pull_if_repo", pull)
+    monkeypatch.setattr(cli, "commit_and_push_if_repo", commit)
+    monkeypatch.delenv("FLASHCARDS_SOURCE", raising=False)
+
+    class Env:
+        pass
+
+    e = Env()
+    e.tmp, e.repo, e.source, e.config = tmp_path, repo, source, config
+    e.client, e.events, e.hooks = client, events, Hooks
+
+    def run(payload):
+        text = payload if isinstance(payload, str) else json.dumps(payload)
+        monkeypatch.setattr("sys.stdin", io.StringIO(text))
+        return main(["review", "replace", "--config", str(config)])
+
+    e.run = run
+    e.head = lambda: _git(repo, "rev-parse", "HEAD").strip()
+    return e
+
+
+def _draft(q, a="An answer.", deck="Software Engineering", **extra):
+    return {"question": q, "answer": a, "deck": deck, **extra}
+
+
+def test_review_replace_markdown_card_takes_the_r10_path(repo_env, capsys):
+    e = repo_env
+    drafts = [_draft("What is a ref?"),
+              _draft("What is HEAD?", deck="Psychology", category="Cognition")]
+    code = e.run({"card_id": 1, "old_front": "What is a branch?",
+                  "cards": drafts})
+    assert code == 0
+    captured = capsys.readouterr()
+    assert captured.out.strip() == (
+        '{"added": 2, "note_id": 101, "in_markdown": true}')
+    text = e.source.read_text(encoding="utf-8")
+    assert "What is a branch?" not in text
+    cards, issues, _ = parse_file(e.source)
+    assert issues == []
+    originals = [c for c in parse_lines(VALID_MD.splitlines(True))[0]
+                 if c.question != "What is a branch?"]
+    assert [c.question for c in cards[:-2]] == [c.question for c in originals]
+    today = date.today().isoformat()
+    for c, q, deck in zip(cards[-2:], ["What is a ref?", "What is HEAD?"],
+                          ["Software Engineering", "Psychology"]):
+        assert (c.question, c.category, c.deck, c.added, c.imported) == (
+            q, "Git", deck, today, "")
+    assert e.events == ["pull", "findDuplicate", "deleteNotes", "commit"]
+    assert "What is HEAD?" in e.client.text_at_delete
+    assert _git(e.repo, "log", "-1", "--format=%s").strip() == (
+        "flashcards review: replace 'What is a branch?' with 2 card(s)")
+    assert _git(e.repo, "status", "--porcelain") == ""
+    assert "Replaced 'What is a branch?' with 2 card(s)" in captured.err
+
+
+def test_review_replace_anki_only_card_appends_one_draft_and_deletes_the_note(
+        repo_env, capsys):
+    e = repo_env
+    before = e.source.read_bytes()
+    code = e.run({"card_id": 5, "old_front": "What is a data lake?",
+                  "cards": [_draft("What is a lake house?", category="Git")]})
+    assert code == 0
+    assert capsys.readouterr().out.strip() == (
+        '{"added": 1, "note_id": 50, "in_markdown": false}')
+    after = e.source.read_bytes()
+    assert after.startswith(before)
+    appended = after[len(before):].decode()
+    assert "* **Category:** Data Engineering\n" in appended
+    assert appended.count("**Q:**") == 1
+    assert e.events == ["pull", "findDuplicate", "notesInfo", "deleteNotes",
+                        "commit"]
+    assert _git(e.repo, "log", "-1", "--format=%s").strip().endswith(
+        "with 1 card(s)")
+
+
+def test_review_replace_anki_only_card_without_a_single_category_writes_it_empty(
+        repo_env):
+    e = repo_env
+    assert e.run({"card_id": 6, "old_front": LONG_Q,
+                  "cards": [_draft("What is quorum?", category="Git")]}) == 0
+    lines = e.source.read_text(encoding="utf-8").splitlines()
+    assert "* **Category:**" in lines
+    cards, issues, _ = parse_file(e.source)
+    assert issues == []
+    assert cards[-1].question == "What is quorum?"
+    assert cards[-1].category == ""
+
+
+def _snapshot_tree(root):
+    return {p: p.read_bytes() for p in root.rglob("*")
+            if p.is_file() and ".git" not in p.parts}
+
+
+OK_CARD = {"question": "Q?", "answer": "A.", "deck": "Psychology"}
+BAD_INPUTS = [
+    ("not json", "Input is not valid JSON:"),
+    ("[1]", "JSON body must be an object"),
+    ({"old_front": "What is a branch?", "cards": [OK_CARD]}, "card_id is required."),
+    ({"card_id": "x", "old_front": "What is a branch?", "cards": [OK_CARD]},
+     "card_id is required."),
+    ({"card_id": 1, "cards": [OK_CARD]}, "old_front is required."),
+    ({"card_id": 1, "old_front": "", "cards": [OK_CARD]}, "old_front is required."),
+    ({"card_id": 1, "old_front": "What is a branch?"},
+     "Need at least one card to accept."),
+    ({"card_id": 1, "old_front": "What is a branch?", "cards": []},
+     "Need at least one card to accept."),
+    ({"card_id": 1, "old_front": "What is a branch?", "cards": "x"},
+     "Need at least one card to accept."),
+    ({"card_id": 1, "old_front": "What is a branch?",
+      "cards": [{**OK_CARD, "answer": "  "}]}, "missing its answer."),
+    ({"card_id": 1, "old_front": "What is a branch?",
+      "cards": [{"question": "Q?", "answer": "A."}]}, "missing its deck."),
+    ({"card_id": 1, "old_front": "What is a branch?", "cards": ["x"]},
+     "missing its question."),
+]
+
+
+@pytest.mark.parametrize("payload, copy", BAD_INPUTS)
+def test_review_replace_bad_input_exits_2_before_any_pull_or_anki_call(
+        repo_env, capsys, payload, copy):
+    e = repo_env
+    before, head = _snapshot_tree(e.repo), e.head()
+    assert e.run(payload) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert copy in captured.err
+    assert e.events == []
+    assert _snapshot_tree(e.repo) == before and e.head() == head
+    assert e.client.note_deletions == []
+
+
+@pytest.mark.parametrize("case, copy", [
+    ("unknown", "No Anki note with Front 'What is a ghost?'"),
+    ("two", "matches 2 Anki notes; refusing to guess."),
+    ("again", "No Anki note with Front 'What is a branch?'"),
+])
+def test_review_replace_unresolved_front_exits_2_with_nothing_written(
+        repo_env, capsys, case, copy):
+    e = repo_env
+    front = "What is a ghost?" if case == "unknown" else "What is a branch?"
+    payload = {"card_id": 1, "old_front": front, "cards": [_draft("New?")]}
+    if case == "two":
+        e.client.cards.append({"cardId": 9, "note": 109, "front": front,
+                               "deck": "Psychology", "queue": 0, "type": 0,
+                               "tags": [], "flags": 0})
+    if case == "again":
+        assert e.run(payload) == 0
+        capsys.readouterr()
+    before, head = _snapshot_tree(e.repo), e.head()
+    deletions = list(e.client.note_deletions)
+    assert e.run(payload) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert copy in captured.err
+    assert _snapshot_tree(e.repo) == before and e.head() == head
+    assert e.client.note_deletions == deletions
+
+
+def test_review_replace_anki_unreachable_exits_1_with_nothing_written(
+        repo_env, capsys):
+    e = repo_env
+    e.client.unreachable = True
+    before, head = _snapshot_tree(e.repo), e.head()
+    assert e.run({"card_id": 1, "old_front": "What is a branch?",
+                  "cards": [_draft("New?")]}) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "Cannot reach AnkiConnect at http://fake" in captured.err
+    assert _snapshot_tree(e.repo) == before and e.head() == head
+    assert "commit" not in e.events
+
+
+def test_review_replace_failed_pull_exits_2_before_anything_is_read(
+        repo_env, capsys):
+    e = repo_env
+    _git(e.repo, "remote", "add", "origin", str(e.tmp / "no-such-remote"))
+    before, head = _snapshot_tree(e.repo), e.head()
+    assert e.run({"card_id": 1, "old_front": "What is a branch?",
+                  "cards": [_draft("New?")]}) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "git pull failed in" in captured.err
+    assert _snapshot_tree(e.repo) == before and e.head() == head
+    assert e.events == ["pull"]
+
+
+def test_review_replace_failed_delete_leaves_drafts_pending_and_original_flagged(
+        repo_env, capsys):
+    e = repo_env
+    head = e.head()
+    e.client.delete_error = AnkiConnectError("AnkiConnect deleteNotes failed: boom")
+    assert e.run({"card_id": 1, "old_front": "What is a branch?",
+                  "cards": [_draft("New?")]}) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "AnkiConnect deleteNotes failed: boom" in captured.err
+    cards, issues, _ = parse_file(e.source)
+    assert issues == []
+    assert "What is a branch?" not in [c.question for c in cards]
+    assert cards[-1].question == "New?" and cards[-1].imported == ""
+    flags = {c["cardId"]: c["flags"] for c in e.client.cards}
+    assert flags[1] == 3
+    assert "commit" not in e.events and e.head() == head
+
+
+def test_review_replace_failed_commit_exits_2_and_the_write_stands(
+        repo_env, capsys):
+    e = repo_env
+    e.hooks.commit_error = PersonalRepoError("git commit failed in /x: boom")
+    assert e.run({"card_id": 1, "old_front": "What is a branch?",
+                  "cards": [_draft("New?")]}) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "git commit failed in /x: boom" in captured.err
+    cards, _, _ = parse_file(e.source)
+    assert cards[-1].question == "New?"
+    assert e.client.note_deletions == [[101]]

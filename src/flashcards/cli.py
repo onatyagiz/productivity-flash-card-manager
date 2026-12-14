@@ -7,6 +7,7 @@ import argparse
 import json
 import sys
 from dataclasses import replace
+from datetime import date
 from pathlib import Path
 
 from . import __version__
@@ -34,7 +35,7 @@ from .logging_setup import logger, setup_logging
 from .models import Card
 from .parser import parse_file
 from .reformat import run_reformat
-from .review import fetch_flagged
+from .review import ReviewError, fetch_flagged, replace_card, validate_replace_drafts
 from .settings import (
     DEFAULT_LOG_LIMIT,
     SettingsError,
@@ -149,6 +150,10 @@ def build_parser() -> argparse.ArgumentParser:
         "list", parents=[common], help="list every flagged card")
     p_review_list.add_argument("--json", action="store_true",
                                help="print one JSON object instead of text")
+
+    review_sub.add_parser(
+        "replace", parents=[common],
+        help="replace a flagged card with new cards (JSON on standard input)")
 
     p_logs = sub.add_parser("logs", parents=[common], help="show the log file")
     p_logs.add_argument("--limit", type=int, default=DEFAULT_LOG_LIMIT,
@@ -329,7 +334,44 @@ REVIEW_CARD_KEYS = ("card_id", "note_id", "flag", "question", "answer", "deck",
                     "queue_label", "category", "in_markdown")
 
 
+def _cmd_review_replace(args, config: Config) -> int:
+    try:
+        body = json.loads(sys.stdin.read())
+    except ValueError as e:
+        raise ReviewError(f"Input is not valid JSON: {e}") from e
+    if not isinstance(body, dict):
+        raise ReviewError("JSON body must be an object")
+    try:
+        int(body.get("card_id"))
+    except (TypeError, ValueError):
+        raise ReviewError("card_id is required.") from None
+    old_front = str(body.get("old_front") or "")
+    if not old_front:
+        raise ReviewError("old_front is required.")
+    drafts = body.get("cards")
+    validate_replace_drafts(drafts)
+    path = resolve_source(args.file, config)
+    personal_dir = Path(config.taxonomy_file).expanduser().parent
+    pull_if_repo(personal_dir)
+    taxonomy = load_taxonomy(config.taxonomy_file)
+    md_cards, _, lines = parse_file(path)
+    client = AnkiClient(config.anki_connect_url)
+    result, _ = replace_card(
+        md_cards, lines, client, path, old_front=old_front, cards=drafts,
+        added=date.today().isoformat(), categories=taxonomy.categories)
+    logger.info("Replaced '%s' with %d card(s)",
+                Card(question=old_front, answer="").short_q(), result.count)
+    commit_and_push_if_repo(
+        personal_dir,
+        f"flashcards review: replace {old_front!r} with {result.count} card(s)")
+    print(json.dumps({"added": result.count, "note_id": result.note_id,
+                      "in_markdown": result.in_markdown}))
+    return 0
+
+
 def cmd_review(args, config: Config) -> int:
+    if args.review_command == "replace":
+        return _cmd_review_replace(args, config)
     if args.review_command == "list":
         path = resolve_source(args.file, config)
         taxonomy = load_taxonomy(config.taxonomy_file)
@@ -466,7 +508,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
     except (ConfigError, SettingsError, CardFormatError, TaxonomyError,
-            PersonalRepoError, MigrationError, LLMError) as e:
+            PersonalRepoError, MigrationError, LLMError, ReviewError) as e:
         # Something the user can fix: a bad path, key, value, or deck name.
         logger.error("%s", e)
         return 2
