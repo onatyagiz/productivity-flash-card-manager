@@ -13,16 +13,17 @@ flowchart LR
   F_004["F-004 Chat capture from claude.ai<br/>human_test, not started"]
   F_007["F-007 Design review of shipped screens<br/>human_test, not started"]
   F_001 --> F_005
-  F_008 --> F_005
   F_001 --> F_008
   F_001 --> F_002
   F_005 --> F_002
+  F_006 --> F_002
   F_008 --> F_002
   F_001 --> F_006
   F_005 --> F_006
   F_001 --> F_003
   F_006 --> F_003
   F_001 --> F_004
+  F_006 --> F_004
   F_001 --> F_007
   F_005 --> F_007
   F_008 --> F_007

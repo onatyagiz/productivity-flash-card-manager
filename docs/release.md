@@ -96,7 +96,7 @@ There is one environment, so "rehearse first" means: run the dry run where the c
 
 ### F8. Link the review skill
 - **When:** once, after F-008 adds `skills/flashcard-review-flagged/SKILL.md`; again if the repository moves, after the path in that file is edited.
-- **Steps:** run by the person, since it writes outside the repository: `ln -s <repo>/skills/flashcard-review-flagged ~/.claude/skills/flashcard-review-flagged`, with the repository's absolute path. Start a new Claude Code session outside the repository and check that `/flashcard-review-flagged` is offered. A session writes the live collection and the live notes file, so the first one is F-008's hand check, on scratch cards.
+- **Steps:** run by the person, since it writes outside the repository: `ln -s <repo>/skills/flashcard-review-flagged ~/.claude/skills/flashcard-review-flagged`, with the repository's absolute path. Check the link with `test -L ~/.claude/skills/flashcard-review-flagged && realpath ~/.claude/skills/flashcard-review-flagged`, which prints the repository's `skills/flashcard-review-flagged` (F-008-R1; `docs/qa.md`, Command checks). Whether a new Claude Code session offers the skill is checked in F-008's gate. A session writes the live collection and the live notes file, so the first one is F-008's hand check, on scratch cards.
 - **Trace:** the link in `~/.claude/skills/`; each write of a session leaves its commit in the personal repo (`docs/backend.md`, Write paths).
 
 ## Lead times and costs

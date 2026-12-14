@@ -98,14 +98,14 @@ Every case in `docs/product.md`, Cases. Tests are named `file::test`; a file alo
 | R1 | `test_review.py::test_list_joins_markdown_and_marks_orphans`, `test_review.py::test_fetch_flagged_uses_any_flag_query`, `test_webui_review.py::test_get_flags_joins_markdown_and_orphans`, `test_webui_static.py` (F-008-F1) | Joined rows; orphans marked; no class in the payload and no filter on the page |
 | R2 | `test_webui_review.py::test_get_flags_unreachable_anki_is_502`, `test_webui_static.py::test_review_anki_down_offers_start_anki` | 502; panel swap |
 | R3 | Removed 2026-12-14. F-008-B1's tests, which replace the three classify tests | The former classify path is an unknown API path (U9); nothing in `review.py` or the page sets a class |
-| R4 | `test_review.py::test_rewrite_updates_markdown_anki_and_clears_flag`, `::test_rewrite_orphan_updates_anki_only`, `test_webui_review.py::test_rewrite_updates_markdown_anki_flag_and_commits`, `::test_rewrite_orphan_skips_markdown_and_git`, `test_writeback.py::test_set_qa_*` | Markdown, Anki, flag, commit; orphan Anki only |
+| R4 | F-008-B6's tests in `test_review.py` and `test_webui_review.py`, which replace the former in-place tests; `test_webui_static.py` (F-008-F3) | One atomic write: block removed, new card appended; delete last; commit; an empty field refused with nothing written, Anki-only included (C2); confirm present; an Anki-only card's Category asked |
 | R5 | `test_review.py::test_rewrite_resolves_note_by_old_front_before_mutating`, `::test_rewrite_errors_when_old_front_missing`, `::test_rewrite_errors_when_old_front_is_ambiguous`, `::test_accept_split_resolves_the_note_before_writing`, `test_webui_review.py::test_accept_split_missing_front_is_400_and_touches_nothing` | Refused, nothing written |
 | R6 | `test_review.py::test_clear_flag_only_touches_the_flag`, `test_webui_review.py::test_clear_flag_does_not_rewrite` | Flag 0 only |
 | R7 | `test_webui_review.py::test_rewrite_while_run_job_busy_is_409`, `test_webui_review.py::test_accept_endpoints_respect_the_busy_lock` | 409 |
 | R8 | `test_webui_review.py::test_rewrite_requires_fields` | 400 |
-| R9 | `test_review.py::test_accept_prereqs_*`, `test_webui_review.py::test_accept_prereqs_*`, `test_writeback.py::test_append_cards_*` | Pending blocks appended; flag cleared; incomplete refused; a second Accept refused, nothing appended (C11) |
+| R9 | F-008-B7's tests in `test_review.py` and `test_webui_review.py`, `test_writeback.py::test_append_cards_*`, `test_webui_static.py` (F-008-F3) | Original block removed, drafts appended, note deleted last; incomplete refused; a second Accept refused by R5, nothing written (C11); confirm and the no-kept-question hint present |
 | R10 | `test_review.py::test_accept_split_*`, `test_webui_review.py::test_accept_split_*`, `test_webui_static.py::test_split_accept_asks_for_confirmation`, `test_writeback.py::test_delete_block_*` | One write; delete last; confirm present |
-| V1 | `test_review_skill.py` (F-008-B5); the session by hand, in F-008's gate | The description lists the trigger phrases and the skill states it runs only on the person's own request; every command it gives is a `flashcards review` command; it names no AnkiConnect address or action |
+| V1 | `test_review_skill.py` (F-008-F2); the session by hand, in F-008's gate | The description lists the trigger phrases and the skill states it runs only on the person's own request; every command it gives is a `flashcards review` command; it names no AnkiConnect address or action |
 | V2 | `test_cli_review.py` (list, F-008-B2) | The JSON object as V2 gives it; the text copy; nothing written, no pull; S9 exits 1 |
 | V3 | `test_review_skill.py` (the four choice names); by hand, in F-008's gate | One card at a time; Skip writes nothing |
 | V4 | `test_review_skill.py` (the L1 rules and the OK); by hand, in F-008's gate | Drafts shown in full; nothing applied without the person's OK |
@@ -114,7 +114,7 @@ Every case in `docs/product.md`, Cases. Tests are named `file::test`; a file alo
 | V7 | `test_cli_review.py` (clear-flag, F-008-B4) | Flag 0 only; no pull, no commit |
 | V8 | `test_cli_review.py` (input, F-008-B3) | Exit 2 with the copy; nothing read or written |
 | V9 | `test_cli_review.py` (failures, F-008-B3) | S9 exit 1, R5 exit 2, G4 exit 2, each with nothing written |
-| V10 | Not covered by a test; OPEN D19 | – |
+| V10 | Not covered by a test; decided 2026-12-14 (D19): no shared lock | – |
 | L1 | `test_review.py::test_propose_rewrite_*`, `test_webui_review.py::test_propose_uses_the_config_default_model`, `::test_propose_accepts_a_model_override` | Prompt carries the card, guidance and rules; nothing written |
 | L2 | `test_review.py::test_propose_cards_*`, `test_webui_review.py::test_propose_prereq_kind_returns_card_drafts`, `::test_propose_split_kind_uses_the_split_prompt` | Drafts returned; nothing written |
 | L3 | `test_review.py::test_propose_rewrite_rejects_a_reply_missing_fields`, `::test_propose_cards_rejects_empty_or_malformed_replies`, `::test_propose_cards_split_requires_at_least_two`, `test_webui_review.py::test_propose_bad_llm_reply_is_502` | Each message |
@@ -148,6 +148,16 @@ Every case in `docs/product.md`, Cases. Tests are named `file::test`; a file alo
 | U9 | Not covered by a test | – |
 
 By hand, once per change to `app.js` or `app.css`: the page renders correctly in both light and dark system settings; run buttons stay disabled while a job runs.
+
+## Command checks
+
+Rows proved by a command rather than a test, with the command the evaluator runs.
+
+| Row | Command | Holds when |
+|---|---|---|
+| F-005-T1 | `.venv/bin/python -m pytest --collect-only -q`, then a search of `README.md` for a test count | `README.md` states no count that differs from the collected count |
+| F-005-R1 | `git grep -n -e <name>` for the name of each file the 2026-12-06 deleting commit removed from `docs/`, outside `CLAUDE.md` and `.claude/` | Nothing is found |
+| F-008-R1 | `test -L ~/.claude/skills/flashcard-review-flagged && realpath ~/.claude/skills/flashcard-review-flagged` | It exits 0 and prints the repository's `skills/flashcard-review-flagged` |
 
 ## Manual checks
 

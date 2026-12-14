@@ -3,7 +3,7 @@ id: F-004
 title: Chat capture from claude.ai
 stage: 4
 gate: human_test
-depends_on: F-001
+depends_on: F-001, F-006
 gate_passed:
 ---
 

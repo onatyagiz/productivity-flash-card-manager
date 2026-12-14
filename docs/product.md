@@ -36,7 +36,7 @@ Five items are in scope and not yet built. The build sketches of the last four, 
 - **The Markdown block is the record, and import state lives inside it.** A card is pending until its own `Imported:` line holds a date. No database and no state shared between files or writers, so any number of agents can append, a re-run is a no-op, and a second source file needs nothing new. Anki is downstream of the file, never the other way round.
 - **Front is the join key.** Markdown and Anki are matched on the question text alone: Anki's duplicate check is the dedupe, and migrate and review find a card's Anki note by its Front. That is why a rewrite resolves the Anki note by the old Front before changing either side (R5), and why a Claude Code session never edits Anki or the notes file itself, only through `flashcards review` (V1).
 - **Categories are open, decks are gated.** A category is only an Anki tag, cheap and reversible, so agents add to the list freely. A deck is a structural Anki object the person manages, so a new deck is proposed and its cards are held, never sent to Anki, until the person promotes it.
-- **One card's failure never blocks another, and destructive steps come last.** Invalid cards are skipped and logged while valid ones import; the exit code says whether anything was skipped. Bulk moves are dry runs unless applied. In the one delete path, the Markdown write happens first and the irreversible Anki delete strictly last (R10, V5).
+- **One card's failure never blocks another, and destructive steps come last.** Invalid cards are skipped and logged while valid ones import; the exit code says whether anything was skipped. Bulk moves are dry runs unless applied. In the one delete path, the Markdown write happens first and the irreversible Anki delete strictly last (R4, R9, R10, V5, V6).
 
 ## How to read the cases
 
@@ -87,7 +87,7 @@ Errors win over held: a card on a proposed deck that also has an error is invali
 | Anki-only | An Anki card with no Markdown block of the same question | `Anki-only` in the Review list (R1); counted by migrate (M7) |
 | Markdown-only | An imported block with no Anki card in the deck being migrated | Counted by migrate (M7) |
 | Flagged | Anki card flag 1 to 7. Decided 2026-12-14: any flag means only "review this card", and its colour carries no class | Listed on the Review tab (R1) and by `flashcards review list` (V2) |
-| Deleted | The original of an accepted split (R10), or of a replace or added prerequisites in a session (V5, V6) | Gone from Markdown and from Anki |
+| Deleted | The original of a rewrite, prerequisites or split accepted on the Review tab (R4, R9, R10), or of a replace or prerequisites in a session (V5, V6) | Gone from Markdown and from Anki |
 
 **A deck** in the taxonomy is approved, proposed (with the date and the agent that proposed it), or unknown (named on a card, in neither list). **A category** is listed or unknown.
 
@@ -97,7 +97,7 @@ Errors win over held: a card on a proposed deck that also has an error is invali
 
 | From | To | Trigger | Commits when |
 |---|---|---|---|
-| (none) | Pending | An agent appends a block; or R9, R10, V5 and V6 append drafts | The file write. For R9, R10, V5 and V6, one atomic write of the whole file, which for R10, V5 and V6 also removes the original block |
+| (none) | Pending | An agent appends a block; or R4, R9, R10, V5 and V6 append new cards | The file write. For R4, R9, R10, V5 and V6, one atomic write of the whole file that also removes the original block |
 | Pending, importable | Imported | `sync` adds the note, or Anki reports it a duplicate (S6) | One atomic write of every such card's `Imported:` date, after the run's last `addNote`. A run that dies before that write leaves the cards pending; the next sync meets S6 and marks them (S12) |
 | Pending | Imported | `mark-imported` (E3, E4) | One atomic write after the CSV is read |
 | Pending, held | Pending, importable | The deck is promoted (X10) | The taxonomy file write |
@@ -105,9 +105,8 @@ Errors win over held: a card on a proposed deck that also has an error is invali
 | Pending, invalid | Pending, importable | The person fixes the block, or adds the deck or category to the taxonomy | The edit |
 | Any, deck A | Same state, deck B | `migrate --apply` (M2) | Anki first: one `changeDeck` batch; then one atomic write of the `Deck:` lines |
 | In Anki | Flagged | The person flags the card in Anki | Anki |
-| Flagged | In Anki, unflagged | Clear flag (R6, V7), Save rewrite (R4), Accept prereqs (R9) | The flag clear, which is the last step of each |
-| Flagged | In Anki, rewritten and unflagged | Save rewrite (R4) | Note resolved first; Markdown write; then `updateNoteFields`; then the flag clear |
-| Flagged | Deleted, its drafts Pending | Accept split (R10); Replace or Add prerequisites in a session (V5, V6) | Note resolved first; one atomic Markdown write that removes the block and appends the drafts; then `deleteNotes`, strictly last |
+| Flagged | In Anki, unflagged | Clear flag (R6, V7) | The flag write |
+| Flagged | Deleted, its new cards Pending | Save rewrite (R4), Accept prereqs (R9), Accept split (R10); Replace or Add prerequisites in a session (V5, V6) | Note resolved first; one atomic Markdown write that removes the block and appends the drafts; then `deleteNotes`, strictly last |
 
 ## Cases
 
@@ -395,7 +394,7 @@ Errors win over held: a card on a proposed deck that also has an error is invali
 
 ### Review of flagged cards
 
-Decided 2026-12-14: any Anki flag, 1 to 7, means only "review this card". The colour carries no class, so the tab has no filter and nothing to classify, and Propose rewrite, Propose prereqs and Propose split, with their Accepts, are offered on every flagged card.
+Decided 2026-12-14: any Anki flag, 1 to 7, means only "review this card". The colour carries no class, so the tab has no filter and nothing to classify, and Propose rewrite, Propose prereqs and Propose split, with their Accepts, are offered on every flagged card. Decided the same day (D20): the tab follows the session's replace rule (V5). Save rewrite, Accept prereqs and Accept split each append the new cards as pending and delete the original, never editing a note in place, so the original's review history is lost and its content comes back as new cards at the next sync.
 
 ### R1. List flagged cards
 - **When:** the Review tab opens, and after every run and every review action.
@@ -413,14 +412,13 @@ Decided 2026-12-14: any Anki flag, 1 to 7, means only "review this card". The co
 - **Copy:** U9's `Unknown API path: <path>`.
 
 ### R4. Save a rewrite
-- **When:** Save rewrite in the Q/A editor.
-- **Does:** resolves the Anki note by the old Front (R5), rewrites the Markdown block's Q and A (multi-line answers kept), updates the note's fields with scheduling kept, clears the flag, then commits (G7). An orphan updates Anki only, with no commit. Both fields must be non-empty.
-- **Copy:** `Card rewritten`, detail the new question; failure `Rewrite failed`; orphan hint `Anki-only — save writes Anki, not Markdown.`; empty field `question must be non-empty` / `answer must be non-empty`.
-- OPEN: decision D20, whether the rule of a session (V5, V6), that new cards replace the existing card, which is deleted, applies to Save rewrite too. Until it closes, R4 stands as written: the note is edited in place, scheduling kept.
+- **When:** Save rewrite in the Q/A editor, after a confirm.
+- **Does:** decided 2026-12-14 (D20): Save rewrite takes the R10 path with one card, the edited Q and A with the original's Category and Deck. It resolves the Anki note by the old Front (R5); in one atomic write removes the original block and appends the new card as a pending block (`Added:` today, empty `Imported:`, multi-line answers kept); deletes the Anki note, with its scheduling history, strictly last; commits (G7). The card comes back as a new card at the next sync. Both fields must be non-empty, on an Anki-only card too, and an empty one is refused before anything is written. An Anki-only card has no Category, so the editor shows a Category field for it, and Save rewrite stays disabled until the field holds one; the Markdown removal is skipped and the new card is still appended, on the note's Anki deck.
+- **Copy:** confirm `Saving the rewrite permanently deletes the original card (note, scheduling history) from Anki and adds the rewritten card as pending. Continue?`; `Card rewritten`, detail the new question; failure `Rewrite failed`; Anki-only hint `Anki-only — name a Category: the rewritten card goes to the notes file and this note is deleted.`; empty field R9's `A draft card is missing its <field>.`
 
 ### R5. Old Front does not resolve
 - **When:** no Anki note, or more than one, has the old Front.
-- **Does:** refused before anything is written. Applies to R4 and R10.
+- **Does:** refused before anything is written. Applies to R4, R9, R10 and V5, so a second Save or Accept for a card already replaced finds no note and writes nothing.
 - **Copy:** `No Anki note with Front '<front>' — resolve before rewriting.`; `Front '<front>' matches <n> Anki notes; refusing to guess.`
 
 ### R6. Clear a flag
@@ -439,9 +437,9 @@ Decided 2026-12-14: any Anki flag, 1 to 7, means only "review this card". The co
 - **Copy:** `card_id is required.`; `old_front is required.`
 
 ### R9. Accept prerequisite cards
-- **When:** Accept on the prerequisite drafts panel (Propose prereqs, L2) of any flagged card.
-- **Does:** appends each draft as a pending block (`Added:` today, empty `Imported:`), clears the original's flag, leaves its scheduling alone, commits (G7). The next sync imports the drafts under the usual gating. Accept stays disabled until every draft has Q, A, Category and Deck. The drafts panel closes on success. A card no longer flagged, with any flag, as after a first Accept, is refused before anything is written, so a second Accept appends nothing. OPEN: decision D20, whether the original is deleted here too, as it is when prerequisites are added in a session (V6). Until it closes, R9 stands as written: the original is kept.
-- **Copy:** button `Add <n> card(s)`; `Added <n> prereq cards`, detail the original question; failure `Could not accept drafts`; refusals `A draft card is missing its <field>.`, `Need at least one card to accept.` and `The card is no longer flagged; nothing was added.`
+- **When:** Accept on the prerequisite drafts panel (Propose prereqs, L2) of any flagged card, after a confirm.
+- **Does:** decided 2026-12-14 (D20): adding prerequisites is a replace, as in a session (V6), so Accept takes the R10 path. It resolves the note (R5); in one atomic write removes the original block and appends each draft as a pending block (`Added:` today, empty `Imported:`); deletes the Anki note, with its scheduling history, strictly last; commits (G7). The next sync imports the drafts under the usual gating. Accept stays disabled until every draft has Q, A, Category and Deck. When no draft's question matches the original's, after trimming and ignoring case, the panel says so, since the original's content is then lost unless a draft carries it. The drafts panel closes on success. A second Accept for the same card finds no note and is refused by R5 before anything is written, so it appends nothing. For an Anki-only card the Markdown removal is skipped.
+- **Copy:** confirm `Accepting the prerequisite cards permanently deletes the original card (note, scheduling history) from Anki. Continue?`; hint `No draft keeps the original question — its content is lost unless a draft carries it.`; button R10's `Replace original with <n> card(s)`; `Added <n> prereq cards`, detail the original question; failure `Could not accept drafts`; refusals `A draft card is missing its <field>.` and `Need at least one card to accept.`
 
 ### R10. Accept a split
 - **When:** Accept on the split drafts panel (Propose split, L2) of any flagged card, after a confirm.
@@ -474,12 +472,12 @@ Decided 2026-12-14 (F-008): the person reviews flagged cards in a Claude Code se
 
 ### V5. Replace
 - **When:** the person OKs the drafts of a Replace: one card, which is a rewrite, or several, which is a split. Add prerequisites takes the same path (V6).
-- **Does:** `flashcards review replace` takes the R10 path: pull (G3); resolve the note by the old Front (R5); one atomic write that removes the original block and appends the drafts as pending blocks (`Added:` today, empty `Imported:`); then `deleteNotes` on the original, strictly last; commit (G7). Decided 2026-12-14: in a session, a change is applied as new cards and the existing card is deleted from Anki, never edited in place. So the original's review history is lost with its note, and the new cards start as new cards at the next sync. For an Anki-only card the Markdown removal is skipped and the drafts are still appended. A draft may keep the original's question, since the note is gone before the next sync adds the new one. If the delete fails after the write, the outcome is R10's.
+- **Does:** `flashcards review replace` takes the R10 path: pull (G3); resolve the note by the old Front (R5); one atomic write that removes the original block and appends the drafts as pending blocks (`Added:` today, empty `Imported:`); then `deleteNotes` on the original, strictly last; commit (G7). Decided 2026-12-14: in a session, and on the Review tab (R4, R9, R10), a change is applied as new cards and the existing card is deleted from Anki, never edited in place. So the original's review history is lost with its note, and the new cards start as new cards at the next sync. For an Anki-only card the Markdown removal is skipped and the drafts are still appended. A draft may keep the original's question, since the note is gone before the next sync adds the new one. If the delete fails after the write, the outcome is R10's.
 - **Copy:** stdout one JSON object `{"added": <n>, "note_id": <id>, "in_markdown": <true or false>}`; INFO `Replaced '<q>' with <n> card(s)`; the commit message is in `docs/backend.md`, Write paths; failures V8, V9.
 
 ### V6. Add prerequisite cards
 - **When:** the person OKs the drafts of Add prerequisites.
-- **Does:** Decided 2026-12-14: in a session, adding prerequisites is a replace. The session runs `flashcards review replace` (V5) with the prerequisite drafts, so the original's Markdown block is removed in the same atomic write that appends them, and its Anki note is deleted strictly last, with its review history. The person decides whether one of the drafts carries the original card's content. Before asking for the OK, the session says that the original will be deleted, and points it out when no draft keeps the original's question. The Review tab's Accept prereqs is unchanged and keeps the original (R9; OPEN: decision D20).
+- **Does:** Decided 2026-12-14: in a session, adding prerequisites is a replace. The session runs `flashcards review replace` (V5) with the prerequisite drafts, so the original's Markdown block is removed in the same atomic write that appends them, and its Anki note is deleted strictly last, with its review history. The person decides whether one of the drafts carries the original card's content. Before asking for the OK, the session says that the original will be deleted, and points it out when no draft keeps the original's question. The Review tab's Accept prereqs takes the same path (R9).
 - **Copy:** the skill states its rule as written: `Adding prerequisites deletes the original card: say so before asking for the OK, and say when no draft keeps the original's question.` Output, INFO line and commit message as V5.
 
 ### V7. Clear the flag
@@ -499,7 +497,7 @@ Decided 2026-12-14 (F-008): the person reviews flagged cards in a Claude Code se
 
 ### V10. A review write while the web UI runs a job
 - **When:** a `flashcards review` write runs while a run-bar job (U1) runs in the web UI.
-- **Does:** not refused. The run-job lock (R7; `docs/backend.md`, The invariants, 9) lives in the web server's process, and no CLI command sees it, as with `sync` or `migrate --apply` from a terminal today. Each write is atomic, but a web Sync that read the source file before the review write, and writes its dates after it, writes back the lines it read: the review's Markdown change is lost while its Anki change stands. OPEN: decision D19, whether CLI writes and the web server share one lock.
+- **Does:** not refused. The run-job lock (R7; `docs/backend.md`, The invariants, 9) lives in the web server's process, and no CLI command sees it, as with `sync` or `migrate --apply` from a terminal today. Each write is atomic, but a web Sync that read the source file before the review write, and writes its dates after it, writes back the lines it read: the review's Markdown change is lost while its Anki change stands. Decided 2026-12-14 (D19): CLI writes and the web server share no lock, and the person accepts that risk.
 - **Copy:** none.
 
 ### LLM proposals and API keys
@@ -512,7 +510,7 @@ Decided 2026-12-14 (F-008): the person reviews flagged cards in a Claude Code se
 ### L2. Propose prerequisite or split drafts
 - **When:** Propose prereqs or Propose split, on any flagged card. The three Propose buttons stand side by side; the card's flag does not choose among them.
 - **Does:** asks for 1 to 4 prerequisite cards, or 2 to 4 cards that together replace the original. Drafts inherit the original's Category and Deck; the model never picks them. Drafts are editable and removable, and more can be added. Writes nothing.
-- **Copy:** hint `Drafts from <model> — edit, then accept.`; panel titles `Proposed split — replaces the original card` and `Proposed prerequisite cards — the original stays`; hints `Accepting deletes the original note from Anki (after a confirm).` and `Accepted cards are added as pending and imported by the next sync.`
+- **Copy:** hint `Drafts from <model> — edit, then accept.`; panel titles `Proposed split — replaces the original card` and `Proposed prerequisite cards — replace the original card`; hint, on both, `Accepting deletes the original note from Anki (after a confirm).`
 
 ### L3. Bad reply from the model
 - **When:** the reply lacks the fields asked for.
@@ -684,7 +682,7 @@ Strings by screen (screen numbers from `docs/design.md`, Screen inventory):
 | 1. Tabs | `Config`, `Decks <n>` (approved plus proposed), `Review <n>` (flagged), `Logs` |
 | 2. Config | Cards `Source`, `Behaviour & logging`, `LLM API keys`. Labels `Source file`, `AnkiConnect URL`, `Taxonomy file` (hint `Shared categories & decks, read by all agents.`), `Unknown deck`, `Unknown category` (options `error — skip the card and report it`, `warn — import anyway, log a warning`), `Log level`, `Log file` (hint `Empty = stderr only.`), `Keys file`, `Anthropic`, `OpenAI`, `Gemini` (placeholder `paste a key to set or replace`); footer `Config: <path>`; buttons `Browse…`, `Save keys`, `Test connection`, `Reset to defaults`, `Save` / `Saved` |
 | 3. Decks | Card `Approved decks <n>`: button `Suggest from source`, placeholder `New deck name, e.g. Statistics`, `Add`, row `Remove`. Card `Move cards between decks`: hint `Moves the Anki cards (scheduling stays intact) and rewrites the matching Markdown Deck: lines — pending cards included.`, labels `From deck`, `To deck` (hint `Approved decks only.`), buttons `Preview`, `Move <n> card(s)`, `Cancel`. Card `Proposed decks <n>`: hint `Suggested by agents; cards using them are held from Anki until you promote the deck.`, row `<deck> — proposed by <agent> on <date>`, `Promote`, `Reject`. Card `Categories <n>`: hint `Open list — agents may add to it directly.`, placeholder `New category, e.g. AI/ML` |
-| 4. Review | Card `Flagged cards <n>`; editor labels `Q`, `A`, `Guidance for the LLM (optional)` (placeholder `e.g. expand the acronyms, keep one idea`); buttons `Save rewrite`, `Clear flag`, and the three buttons `Propose rewrite`, `Propose prereqs`, `Propose split`, all offered on every flagged card; drafts `Q (card <n>)`, `A`, `Category`, `Deck`, `Remove`, `Add card`, `Cancel` |
+| 4. Review | Card `Flagged cards <n>`; editor labels `Q`, `A`, `Category` (an Anki-only card only, R4), `Guidance for the LLM (optional)` (placeholder `e.g. expand the acronyms, keep one idea`); buttons `Save rewrite`, `Clear flag`, and the three buttons `Propose rewrite`, `Propose prereqs`, `Propose split`, all offered on every flagged card; drafts `Q (card <n>)`, `A`, `Category`, `Deck`, `Remove`, `Add card`, `Cancel` |
 | 5. Logs | Title `Logs`; buttons `Refresh`, `Copy`; filters `All`, `SKIP`, `ERROR` |
 
 ## Not built, deferred, and later
@@ -697,7 +695,7 @@ Strings by screen (screen numbers from `docs/design.md`, Screen inventory):
 - The `--category` filter in the web UI's Move cards panel: CLI only, by product decision.
 - A raw Anki query for migrate, and an `--imported-only` migrate switch: the deck-plus-category slice covers the need.
 - Opening the log in an editor, clearing the log, and a live log tail on the Logs tab, drawn in the 2026-08-04 design.
-- Editing a flagged card's Category or Deck on the Review tab: the editor holds Q and A only, because taxonomy edits belong to the Decks tab and the validator.
+- Editing a flagged card's Category or Deck on the Review tab: the editor holds Q and A only, plus a Category field for an Anki-only card, whose new card needs one (R4), because taxonomy edits belong to the Decks tab and the validator.
 
 **Deferred, with the trigger that brings it back.**
 - Subdeck hierarchy (item 2): when the cards per deck make topic decks worth it. It comes before item 3.
