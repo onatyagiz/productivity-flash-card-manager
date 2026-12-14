@@ -279,8 +279,70 @@ def test_app_js_calls_the_accept_endpoints():
     assert "/api/review/accept-split" in JS
 
 
-def test_split_accept_asks_for_confirmation():
-    assert "confirm(" in JS, "deleting the original Anki note needs a confirm"
+def fn_body(name: str) -> str:
+    match = re.search(r"(?:async )?function %s\([^)]*\)\s*\{(.*?)\n  \}" % name,
+                      JS, re.DOTALL)
+    assert match is not None, f"{name} not found"
+    return match.group(1)
+
+
+def test_review_replaces_ask_no_confirmation():
+    assert "confirm(" not in fn_body("saveReviewRewrite")
+    assert "confirm(" not in fn_body("acceptReviewDrafts")
+    assert '$("#btn-review-save").addEventListener("click", () => saveReviewRewrite())' in JS
+    assert '$("#btn-drafts-accept").addEventListener("click", () => acceptReviewDrafts())' in JS
+    assert "permanently deletes the original card" not in JS
+
+
+def api_call_object(path: str) -> str:
+    match = re.search(r'api\("POST", "%s", \{(.*?)\}\)' % re.escape(path), JS, re.DOTALL)
+    assert match is not None, f"no literal api call to {path}"
+    assert len(re.findall(re.escape(f'"{path}"'), JS)) == 1
+    return match.group(1)
+
+
+def test_review_writes_send_old_front():
+    for path in ("/api/review/rewrite", "/api/review/accept-prereqs",
+                 "/api/review/accept-split"):
+        assert "old_front:" in api_call_object(path), path
+
+
+def test_drafts_have_no_category_and_accept_needs_q_a_and_deck():
+    for gone in ('draftField("Category"', "draft.category", "c.category", "card.category"):
+        assert gone not in JS, gone
+    body = fn_body("syncDraftAccept")
+    for needed in ("question.trim()", "answer.trim()", "deck.trim()"):
+        assert needed in body
+    assert "category" not in body.lower()
+    review = INDEX[INDEX.index('id="review"'):INDEX.index('id="logs"')]
+    assert "category" not in review.lower()
+
+
+def test_prereq_drafts_say_when_no_draft_keeps_the_original_question():
+    assert ("No draft keeps the original question \u2014 its content is lost "
+            "unless a draft carries it.") in JS
+    body = fn_body("syncDraftAccept")
+    for needed in ("review-drafts-question-hint", "reviewOldFront", '"prereq"',
+                   ".trim().toLowerCase()"):
+        assert needed in body, needed
+    tag = re.search(r'<p[^>]*\bid="review-drafts-question-hint"[^>]*>', INDEX)
+    assert tag is not None
+    assert "hidden" in tag.group(0)
+    assert (INDEX.index('id="review-drafts"') < tag.start()
+            < INDEX.index('id="review-anki-down"'))
+
+
+def test_review_tab_copy_follows_r4_r9_and_l2():
+    for text in ("Proposed split \u2014 replaces the original card",
+                 "Proposed prerequisite cards \u2014 replace the original card",
+                 "Accepting deletes the original note from Anki.",
+                 "Anki-only \u2014 Save rewrite adds the rewritten card to the notes "
+                 "file and deletes this note."):
+        assert text in JS, text
+    assert "`Replace original with ${drafts.cards.length} card(s)`" in fn_body("syncDraftAccept")
+    for gone in ("Anki-only \u2014 save writes Anki, not Markdown.", "the original stays",
+                 "(after a confirm)", "Accepted cards are added as pending", "Add ${"):
+        assert gone not in JS, gone
 
 
 # ---------------------------------------------------- config tab LLM keys

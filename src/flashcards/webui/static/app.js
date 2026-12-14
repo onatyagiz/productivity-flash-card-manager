@@ -433,7 +433,7 @@
     $("#review-editor").hidden = false;
     $("#review-editor-hint").textContent = card.in_markdown
       ? ""
-      : "Anki-only — save writes Anki, not Markdown.";
+      : "Anki-only — Save rewrite adds the rewritten card to the notes file and deletes this note.";
     $("#review-propose-hint").hidden = true;
     cancelReviewDrafts();
     renderReviewList();
@@ -544,7 +544,6 @@
           cards: proposal.cards.map((c) => ({
             question: c.question,
             answer: c.answer,
-            category: card.category || "",
             deck: card.deck || "",
           })),
         };
@@ -582,10 +581,9 @@
     panel.hidden = false;
     $("#review-drafts-title").textContent = drafts.kind === "split"
       ? "Proposed split — replaces the original card"
-      : "Proposed prerequisite cards — the original stays";
-    $("#review-drafts-hint").textContent = drafts.kind === "split"
-      ? "Accepting deletes the original note from Anki (after a confirm)."
-      : "Accepted cards are added as pending and imported by the next sync.";
+      : "Proposed prerequisite cards — replace the original card";
+    $("#review-drafts-hint").textContent =
+      "Accepting deletes the original note from Anki.";
 
     const list = $("#review-drafts-list");
     list.innerHTML = "";
@@ -608,15 +606,6 @@
       a.value = draft.answer;
       a.addEventListener("input", () => {
         draft.answer = a.value;
-        syncDraftAccept();
-      });
-
-      const cat = document.createElement("input");
-      cat.className = "input";
-      cat.value = draft.category;
-      cat.placeholder = "Category";
-      cat.addEventListener("input", () => {
-        draft.category = cat.value;
         syncDraftAccept();
       });
 
@@ -651,7 +640,6 @@
 
       li.appendChild(draftField(`Q (card ${idx + 1})`, q));
       li.appendChild(draftField("A", a));
-      li.appendChild(draftField("Category", cat));
       li.appendChild(draftField("Deck", deck));
       const row = document.createElement("div");
       row.className = "row";
@@ -667,12 +655,15 @@
     const btn = $("#btn-drafts-accept");
     if (!drafts) return;
     const complete = drafts.cards.length > 0 && drafts.cards.every((c) =>
-      c.question.trim() && c.answer.trim() && c.category.trim() && c.deck.trim()
+      c.question.trim() && c.answer.trim() && c.deck.trim()
     );
     btn.disabled = !complete;
-    btn.textContent = drafts.kind === "split"
-      ? `Replace original with ${drafts.cards.length} card(s)`
-      : `Add ${drafts.cards.length} card(s)`;
+    btn.textContent = `Replace original with ${drafts.cards.length} card(s)`;
+    const original = (state.reviewOldFront || "").trim().toLowerCase();
+    const keeps = drafts.cards.some((c) => c.question.trim().toLowerCase() === original);
+    const hint = $("#review-drafts-question-hint");
+    hint.textContent = "No draft keeps the original question — its content is lost unless a draft carries it.";
+    hint.hidden = drafts.kind !== "prereq" || keeps;
   }
 
   function cancelReviewDrafts() {
@@ -684,13 +675,6 @@
     const drafts = state.reviewDrafts;
     const card = state.reviewCards.find((c) => c.card_id === state.reviewSelectedId);
     if (!drafts || !card) return;
-    if (drafts.kind === "split") {
-      const ok = confirm(
-        "Accepting the split permanently deletes the original card " +
-        "(note, scheduling history) from Anki. Continue?"
-      );
-      if (!ok) return;
-    }
     const btn = $("#btn-drafts-accept");
     btn.disabled = true;
     try {
@@ -704,6 +688,7 @@
       } else {
         await api("POST", "/api/review/accept-prereqs", {
           card_id: card.card_id,
+          old_front: state.reviewOldFront || card.question,
           cards: drafts.cards,
         });
         showBanner("ok", `Added ${drafts.cards.length} prereq cards`, card.question);
@@ -973,7 +958,6 @@
       state.reviewDrafts.cards.push({
         question: "",
         answer: "",
-        category: (card && card.category) || "",
         deck: (card && card.deck) || "",
       });
       renderReviewDrafts();
