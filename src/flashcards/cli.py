@@ -35,7 +35,7 @@ from .logging_setup import logger, setup_logging
 from .models import Card
 from .parser import parse_file
 from .reformat import run_reformat
-from .review import ReviewError, fetch_flagged, replace_card, validate_replace_drafts
+from .review import ReviewError, clear_flag, fetch_flagged, replace_card, validate_replace_drafts
 from .settings import (
     DEFAULT_LOG_LIMIT,
     SettingsError,
@@ -154,6 +154,9 @@ def build_parser() -> argparse.ArgumentParser:
     review_sub.add_parser(
         "replace", parents=[common],
         help="replace a flagged card with new cards (JSON on standard input)")
+    review_sub.add_parser(
+        "clear-flag", parents=[common],
+        help="clear a card's flag (JSON on standard input)")
 
     p_logs = sub.add_parser("logs", parents=[common], help="show the log file")
     p_logs.add_argument("--limit", type=int, default=DEFAULT_LOG_LIMIT,
@@ -334,7 +337,9 @@ REVIEW_CARD_KEYS = ("card_id", "note_id", "flag", "question", "answer", "deck",
                     "queue_label", "category", "in_markdown")
 
 
-def _cmd_review_replace(args, config: Config) -> int:
+def _read_review_body() -> tuple[dict, int]:
+    """The standard-input checks `review replace` and `review clear-flag` share:
+    valid JSON, one object, and a `card_id` that `int()` takes."""
     try:
         body = json.loads(sys.stdin.read())
     except ValueError as e:
@@ -342,9 +347,14 @@ def _cmd_review_replace(args, config: Config) -> int:
     if not isinstance(body, dict):
         raise ReviewError("JSON body must be an object")
     try:
-        int(body.get("card_id"))
+        card_id = int(body.get("card_id"))
     except (TypeError, ValueError):
         raise ReviewError("card_id is required.") from None
+    return body, card_id
+
+
+def _cmd_review_replace(args, config: Config) -> int:
+    body, _ = _read_review_body()
     old_front = str(body.get("old_front") or "")
     if not old_front:
         raise ReviewError("old_front is required.")
@@ -369,7 +379,17 @@ def _cmd_review_replace(args, config: Config) -> int:
     return 0
 
 
+def _cmd_review_clear_flag(args, config: Config) -> int:
+    _, card_id = _read_review_body()
+    clear_flag(AnkiClient(config.anki_connect_url), card_id)
+    logger.info("Flag cleared on card %d", card_id)
+    print(json.dumps({"cleared": True, "card_id": card_id}))
+    return 0
+
+
 def cmd_review(args, config: Config) -> int:
+    if args.review_command == "clear-flag":
+        return _cmd_review_clear_flag(args, config)
     if args.review_command == "replace":
         return _cmd_review_replace(args, config)
     if args.review_command == "list":

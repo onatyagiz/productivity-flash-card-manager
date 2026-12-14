@@ -460,3 +460,76 @@ def test_review_replace_failed_commit_exits_2_and_the_write_stands(
     cards, _, _ = parse_file(e.source)
     assert cards[-1].question == "New?"
     assert e.client.note_deletions == [[101]]
+
+
+# ---------------------------------------------------------- review clear-flag
+
+@pytest.fixture
+def clear(env, monkeypatch):
+    def run(payload, config=None):
+        text = payload if isinstance(payload, str) else json.dumps(payload)
+        monkeypatch.setattr("sys.stdin", io.StringIO(text))
+        return main(["review", "clear-flag", "--config", str(config or env.config)])
+
+    env.clear = run
+    return env
+
+
+def test_review_clear_flag_anki_unreachable_exits_1_with_s9(clear, capsys):
+    e = clear
+    e.client.unreachable = True
+    before = _snapshot_tree(e.tmp)
+    assert e.clear({"card_id": 2}) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "ERROR" in captured.err
+    assert "Cannot reach AnkiConnect at http://fake" in captured.err
+    assert "Flag cleared" not in captured.err
+    assert e.client.flag_updates == []
+    assert _snapshot_tree(e.tmp) == before
+
+
+@pytest.mark.parametrize("bare", [False, True])
+def test_review_clear_flag_sets_only_the_flag_and_prints_v7(
+        clear, capsys, monkeypatch, bare):
+    e = clear
+    config = e.config
+    if bare:
+        config = e.tmp / "bare.toml"
+        save_config(Config(source_file="",
+                           taxonomy_file=str(e.tmp / "missing" / "taxonomy.toml"),
+                           log_file=""), config)
+    before = _snapshot_tree(e.tmp)
+    assert e.clear({"card_id": 2}, config) == 0
+    captured = capsys.readouterr()
+    assert captured.out == '{"cleared": true, "card_id": 2}\n'
+    assert captured.err.rstrip().endswith("Flag cleared on card 2")
+    flags = {c["cardId"]: c["flags"] for c in e.client.cards}
+    assert (flags[2], flags[1], flags[5], flags[6]) == (0, 3, 1, 4)
+    c = e.client
+    assert c.flag_updates == [(2, 0)]
+    assert not (c.added or c.field_updates or c.note_deletions
+                or c.deck_changes or c.created_decks)
+    assert _snapshot_tree(e.tmp) == before
+    assert e.pulls == [] and e.commits == [] and e.gits == []
+
+
+@pytest.mark.parametrize("payload, copy", [
+    ("", "Input is not valid JSON:"),
+    ("not json", "Input is not valid JSON:"),
+    ("[2]", "JSON body must be an object"),
+    ({}, "card_id is required."),
+    ({"card_id": None}, "card_id is required."),
+    ({"card_id": "x"}, "card_id is required."),
+])
+def test_review_clear_flag_bad_input_exits_2_before_any_anki_call(
+        clear, capsys, payload, copy):
+    e = clear
+    e.client.unreachable = True
+    before = _snapshot_tree(e.tmp)
+    assert e.clear(payload) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert copy in captured.err
+    assert e.client.flag_updates == []
+    assert _snapshot_tree(e.tmp) == before
