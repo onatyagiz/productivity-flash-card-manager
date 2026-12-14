@@ -1,4 +1,4 @@
-"""Flagged-card review: join Anki flags to Markdown and rewrite in place.
+"""Flagged-card review: join Anki flags to Markdown and replace cards.
 
 Stage 1 is manual Q/A editing. Splits, prereqs, and LLM proposals are stage 2.
 """
@@ -6,13 +6,14 @@ Stage 1 is manual Q/A editing. Splits, prereqs, and LLM proposals are stage 2.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 from .anki import AnkiClient
 from .deck_migration import QUEUE_LABELS
 from .models import Card
 from .validator import normalise_tag
-from .writeback import append_cards, delete_block, set_qa, write_file_atomic
+from .writeback import append_cards, delete_block, write_file_atomic
 
 FLAG_QUERY = "-flag:0"
 
@@ -139,22 +140,32 @@ def rewrite_card(
     old_front: str,
     question: str,
     answer: str,
+    added: str | None = None,
+    categories=(),
 ) -> tuple[RewriteResult, list[str]]:
-    """Rewrite Q/A in Markdown (when matched) then Anki; clear the flag.
+    """Save a rewrite as a replace: the block out, one new block in, note deleted.
 
-    Resolves the note id from ``old_front`` *before* mutating either side.
-    Orphans (no Markdown block) update Anki only.
+    Resolves the note id from ``old_front`` (R5) before writing anything.
     """
+    for key, value in (("question", question), ("answer", answer)):
+        if not str(value or "").strip():
+            raise ReviewError(f"A draft card is missing its {key}.")
     note_id = _resolve_note_id(client, old_front)
     md_card = next((c for c in md_cards if c.question == old_front), None)
-    in_markdown = md_card is not None
     if md_card is not None:
-        lines = set_qa(lines, md_card, question, answer)
-        write_file_atomic(path, lines)
-
-    client.update_note_fields(note_id, question, answer)
-    client.set_card_flag(int(card_id), 0)
-    return RewriteResult(note_id=note_id, in_markdown=in_markdown,
+        deck = md_card.deck
+    else:
+        infos = client.cards_info([int(card_id)])
+        deck = str((infos[0] if infos else {}).get("deckName") or "")
+    draft = {"question": question, "answer": answer, "deck": deck}
+    validate_replace_drafts([draft])
+    split, lines = _replace(
+        md_cards, lines, client, path, note_id=note_id, old_front=old_front,
+        cards=[draft], added=added or date.today().isoformat(),
+        categories=categories,
+    )
+    return RewriteResult(note_id=split.note_id,
+                         in_markdown=split.in_markdown,
                          question=question), lines
 
 
@@ -308,6 +319,7 @@ def accept_split(
     old_front: str,
     cards: list[dict],
     added: str,
+    categories=(),
 ) -> tuple[SplitResult, list[str]]:
     """Replace the original card with the drafts, then delete its Anki note.
 
@@ -315,18 +327,10 @@ def accept_split(
     original block when matched, append replacements), and the irreversible
     Anki delete strictly last.
     """
-    _validate_drafts(cards)
-    note_id = _resolve_note_id(client, old_front)
-    md_card = next((c for c in md_cards if c.question == old_front), None)
-    in_markdown = md_card is not None
-    if md_card is not None:
-        lines = delete_block(lines, md_card)
-    lines = append_cards(lines, cards, added=added)
-    write_file_atomic(path, lines)
-
-    client.delete_notes([note_id])
-    return SplitResult(note_id=note_id, in_markdown=in_markdown,
-                       count=len(cards)), lines
+    return replace_card(
+        md_cards, lines, client, path, old_front=old_front, cards=cards,
+        added=added, categories=categories,
+    )
 
 
 def validate_replace_drafts(cards) -> None:
@@ -358,6 +362,25 @@ def replace_card(
     """
     validate_replace_drafts(cards)
     note_id = _resolve_note_id(client, old_front)
+    return _replace(
+        md_cards, lines, client, path, note_id=note_id, old_front=old_front,
+        cards=cards, added=added, categories=categories,
+    )
+
+
+def _replace(
+    md_cards: list[Card],
+    lines: list[str],
+    client: AnkiClient,
+    path: Path,
+    *,
+    note_id: int,
+    old_front: str,
+    cards: list[dict],
+    added: str,
+    categories=(),
+) -> tuple[SplitResult, list[str]]:
+    """The body of every replace, once the note is resolved and drafts checked."""
     md_card = next((c for c in md_cards if c.question == old_front), None)
     in_markdown = md_card is not None
     if md_card is not None:

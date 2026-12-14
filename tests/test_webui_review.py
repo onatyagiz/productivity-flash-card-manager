@@ -7,6 +7,7 @@ faked at the module boundary.
 from __future__ import annotations
 
 import json
+from datetime import date
 import threading
 import time
 import urllib.error
@@ -161,27 +162,44 @@ def test_get_flags_unreachable_anki_is_502(rev):
     assert "Start Anki" in payload["error"]
 
 
-def test_rewrite_updates_markdown_anki_flag_and_commits(rev):
+def test_rewrite_replaces_the_card_and_commits(rev, monkeypatch):
+    pulls = []
+    monkeypatch.setattr(webui_server, "pull_if_repo", lambda d: pulls.append(d))
     status, payload = _request(rev.base, "POST", "/api/review/rewrite", {
         "card_id": 1,
         "old_front": "What is a branch?",
         "question": "What is a git branch?",
         "answer": "A pointer to a commit.",
+        "category": "DevOps",
     })
     assert status == 200
-    assert payload["in_markdown"] is True
-    assert payload["note_id"] == 101
+    assert payload == {"note_id": 101, "in_markdown": True,
+                       "question": "What is a git branch?"}
+    assert len(pulls) == 1
     text = rev.source.read_text(encoding="utf-8")
-    assert "What is a git branch?" in text
+    assert "**Q:** What is Docker?" in text
     assert "What is a branch?" not in text
-    info = rev.client.cards_info([1])[0]
-    assert info["fields"]["Front"]["value"] == "What is a git branch?"
-    assert info["flags"] == 0
-    assert len(rev.commits) == 1
-    assert "review" in rev.commits[0][1]
+    assert text.count("**Q:**") == 2
+    new_block = text[text.index("**Q:** What is a git branch?"):]
+    assert "* **Category:** Git\n" in new_block
+    assert "* **Deck:** Software Engineering\n" in new_block
+    assert f"* **Added:** {date.today().isoformat()}\n" in new_block
+    assert new_block.rstrip("\n").endswith("* **Imported:**")
+    assert rev.client.find_duplicate("What is a branch?") == []
+    assert rev.client.field_updates == []
+    assert rev.client.flag_updates == []
+    assert rev.client.note_deletions == [[101]]
+    assert [m for _, m in rev.commits] == [
+        "flashcards review: rewrite 'What is a git branch?'"]
 
 
-def test_rewrite_orphan_skips_markdown_and_git(rev):
+@pytest.mark.parametrize("tag,expected", [
+    ("Cognition", "* **Category:**\n"),
+    ("DevOps", "* **Category:** DevOps\n"),
+])
+def test_rewrite_anki_only_card_appends_and_deletes_the_note(
+        rev, tag, expected):
+    rev.client.cards[1]["tags"] = [tag]
     before = rev.source.read_text(encoding="utf-8")
     status, payload = _request(rev.base, "POST", "/api/review/rewrite", {
         "card_id": 2,
@@ -191,11 +209,51 @@ def test_rewrite_orphan_skips_markdown_and_git(rev):
     })
     assert status == 200
     assert payload["in_markdown"] is False
-    assert rev.source.read_text(encoding="utf-8") == before
+    text = rev.source.read_text(encoding="utf-8")
+    assert text.startswith(before)
+    appended = text[len(before):]
+    assert appended.count("**Q:**") == 1
+    assert expected in appended
+    assert "* **Deck:** Psychology\n" in appended
+    assert rev.client.note_deletions == [[102]]
+    assert [m for _, m in rev.commits] == [
+        "flashcards review: rewrite 'Still an orphan?'"]
+
+
+@pytest.mark.parametrize("card_id,old_front", [
+    (1, "What is a branch?"), (2, "Anki-only orphan?")])
+@pytest.mark.parametrize("field,message", [
+    ("question", "A draft card is missing its question."),
+    ("answer", "A draft card is missing its answer."),
+])
+def test_rewrite_refuses_an_empty_field_with_nothing_written(
+        rev, card_id, old_front, field, message):
+    before = rev.source.read_bytes()
+    rev.client.unreachable = True
+    body = {"card_id": card_id, "old_front": old_front,
+            "question": "a question", "answer": "an answer"}
+    body[field] = ""
+    status, payload = _request(rev.base, "POST", "/api/review/rewrite", body)
+    assert status == 400
+    assert payload == {"error": message}
+    assert rev.source.read_bytes() == before
     assert rev.commits == []
-    info = rev.client.cards_info([2])[0]
-    assert info["fields"]["Front"]["value"] == "Still an orphan?"
-    assert info["flags"] == 0
+
+
+def test_second_rewrite_is_refused_by_r5_with_nothing_written(rev):
+    body = {"card_id": 1, "old_front": "What is a branch?",
+            "question": "What is a git branch?", "answer": "A pointer."}
+    status, _ = _request(rev.base, "POST", "/api/review/rewrite", body)
+    assert status == 200
+    after_first = rev.source.read_bytes()
+    status, payload = _request(rev.base, "POST", "/api/review/rewrite", body)
+    assert status == 400
+    assert payload == {"error": (
+        "No Anki note with Front 'What is a branch?' "
+        "— resolve before rewriting.")}
+    assert rev.source.read_bytes() == after_first
+    assert len(rev.commits) == 1
+    assert rev.client.note_deletions == [[101]]
 
 
 def test_clear_flag_does_not_rewrite(rev):
@@ -464,6 +522,38 @@ def test_accept_split_rewrites_markdown_and_deletes_the_note(rev):
     assert rev.client.note_deletions == [[101]]
     assert len(rev.commits) == 1
     assert "split" in rev.commits[0][1]
+
+
+def test_accept_split_takes_the_originals_category_and_checks_only_question_answer_and_deck(rev):
+    drafts = [
+        {"question": "Q one?", "answer": "A one.",
+         "deck": "Software Engineering", "category": "DevOps"},
+        {"question": "Q two?", "answer": "A two.",
+         "deck": "Software Engineering", "category": ""},
+        {"question": "Q three?", "answer": "A three.",
+         "deck": "Software Engineering"},
+    ]
+    status, payload = _request(rev.base, "POST", "/api/review/accept-split", {
+        "card_id": 1, "old_front": "What is a branch?", "cards": drafts,
+    })
+    assert status == 200
+    assert payload["added"] == 3
+    text = rev.source.read_text(encoding="utf-8")
+    appended = text[text.index("**Q:** Q one?"):]
+    assert appended.count("* **Category:** Git\n") == 3
+    assert rev.client.note_deletions == [[101]]
+
+
+def test_accept_split_refuses_a_draft_without_a_deck(rev):
+    before = rev.source.read_bytes()
+    status, payload = _request(rev.base, "POST", "/api/review/accept-split", {
+        "card_id": 1, "old_front": "What is a branch?",
+        "cards": [{"question": "q", "answer": "a"}],
+    })
+    assert status == 400
+    assert payload == {"error": "A draft card is missing its deck."}
+    assert rev.source.read_bytes() == before
+    assert rev.client.note_deletions == []
 
 
 def test_accept_split_missing_front_is_400_and_touches_nothing(rev):

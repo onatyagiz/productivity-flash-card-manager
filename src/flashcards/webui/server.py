@@ -654,16 +654,18 @@ def create_server(
                         source = resolve_source(None, config)
                         cards, _, lines = parse_file(source)
                         client = AnkiClient(config.anki_connect_url)
+                        taxonomy = load_taxonomy(config.taxonomy_file)
                         result, _ = rewrite_card(
                             cards, lines, client, source,
                             card_id=card_id, old_front=old_front,
                             question=question, answer=answer,
+                            added=date.today().isoformat(),
+                            categories=taxonomy.categories,
                         )
-                        if result.in_markdown:
-                            commit_and_push_if_repo(
-                                _personal_dir(config),
-                                f"flashcards review: rewrite {result.question!r}",
-                            )
+                        commit_and_push_if_repo(
+                            _personal_dir(config),
+                            f"flashcards review: rewrite {result.question!r}",
+                        )
                     except (ReviewError, ValueError, ConfigError, SettingsError) as e:
                         self._json_error(400, str(e))
                         return
@@ -809,10 +811,12 @@ def create_server(
                         source = resolve_source(None, config)
                         cards, _, lines = parse_file(source)
                         client = AnkiClient(config.anki_connect_url)
+                        taxonomy = load_taxonomy(config.taxonomy_file)
                         result, _ = accept_split(
                             cards, lines, client, source,
                             card_id=card_id, old_front=old_front,
                             cards=drafts, added=date.today().isoformat(),
+                            categories=taxonomy.categories,
                         )
                         commit_and_push_if_repo(
                             _personal_dir(config),
