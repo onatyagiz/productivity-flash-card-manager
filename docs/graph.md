@@ -4,7 +4,7 @@ Generated from the feature files under `docs/features/` by `python3 .claude/skil
 
 ```mermaid
 flowchart LR
-  F_001["F-001 Baseline under the template<br/>auto, not started"]
+  F_001["F-001 Baseline under the template<br/>auto, done"]:::done
   F_005["F-005 Corrections<br/>auto, not started"]
   F_008["F-008 Review flagged cards in a Claude Code session<br/>human_test, not started"]
   F_002["F-002 Second source file on Google Drive<br/>human_test, not started"]
