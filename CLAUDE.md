@@ -91,6 +91,7 @@ Build only this:
 - Import pending cards into Anki via AnkiConnect, skipping duplicates, writing the Imported: date back; CSV export plus mark-imported as the offline fallback
 - Repair old cards' missing metadata lines (reformat), move cards between decks with scheduling preserved (migrate), rename categories (one-off script)
 - Local web control panel (stdlib HTTP server): run sync, edit config, manage decks and categories, browse the log, review Anki-flagged cards with LLM-proposed rewrites, prerequisite cards, and splits (Anthropic, OpenAI, Gemini)
+- Review flagged cards in a Claude Code session the person starts, with /flashcard-review-flagged or by asking for it in their own words, never on Claude's initiative: one card at a time, an OK before each write, every read and write through the flashcards review subcommands, a changed card replaced by new cards and the original deleted from Anki; any Anki flag means only "review this card"
 - Git integration for the personal notes repo: pull before sync, commit and push after writes
 - macOS helpers: start Anki and wait for AnkiConnect, Desktop app that opens the UI
 - Open work the product covers (docs/development-plan.md): chat capture from claude.ai (item 1), a second cloud source file on Google Drive (item 4), cards from Gemini, Perplexity, Comet (item 5)

@@ -6,7 +6,7 @@
 
 ## What this document covers
 
-The client is the web control panel: one page served by `flashcards ui`. `docs/design.md` owns what it looks like and numbers its screens; `docs/product.md` owns what it does and every string it shows. This document holds how the page is built, how a person moves through it, and where each case surfaces. The CLI has no client beyond its printed output, which `docs/product.md` specifies case by case.
+The client is the web control panel: one page served by `flashcards ui`. `docs/design.md` owns what it looks like and numbers its screens; `docs/product.md` owns what it does and every string it shows. This document holds how the page is built, how a person moves through it, and where each case surfaces. The CLI has no client beyond its printed output, which `docs/product.md` specifies case by case, with one exception: the `/flashcard-review-flagged` skill (F-008), a Claude Code session that drives the `flashcards review` commands. Its flow is below; its cases are `docs/product.md`, V1 to V10; where it lives and how it is linked is `docs/release.md`, F8.
 
 ## Stack on the client
 
@@ -15,7 +15,7 @@ The stack is closed in `CLAUDE.md`, Stack (stdlib `http.server`, static HTML, CS
 - **Files.** `src/flashcards/webui/static/index.html` (all markup, every panel present from the start), `app.js` (one strict-mode IIFE), `app.css` (the design system, verbatim from `design/`).
 - **Routing.** None. Tabs show and hide their panel with the `hidden` attribute; the URL never changes.
 - **Styling.** Only the classes and tokens of `docs/design.md`, Visual language. No inline styles beyond layout one-offs already in `index.html`.
-- **State.** One in-memory `state` object: the saved config, the dirty flag, the busy flag, the active log and review filters, the loaded review cards, the selected card and its original Front, the open drafts, the approved decks. The server is the source of truth: after every action the affected payload is fetched again rather than patched locally.
+- **State.** One in-memory `state` object: the saved config, the dirty flag, the busy flag, the active log filter, the loaded review cards, the selected card and its original Front, the open drafts, the approved decks. The server is the source of truth: after every action the affected payload is fetched again rather than patched locally.
 - **Server.** `webui/server.py` holds no flashcard logic: it translates HTTP into the same settings and command calls the CLI makes, so the page and the CLI behave alike. A rule from the 2026-08-04 settings UI design.
 - **Server calls.** Same-origin JSON through one `api()` helper; a non-2xx reply becomes an error carrying the body's `error` text. Long jobs start with `POST /api/run/<command>` and are followed by polling `GET /api/run/status` every 400 ms until the job is no longer busy.
 
@@ -57,9 +57,10 @@ Case IDs and copy are in `docs/product.md`, Cases.
 | M2, M4, M5, M9 | Screen 3 | Banner (`Cards moved`, `Preview failed`, `Migration failed`) |
 | M3 | Screen 3, Preview | Disabled control |
 | M8 | Screen 3, Move cards panel | Panel swap |
-| R1 | Screen 4 list, filter chips, tab badge | – |
+| R1 | Screen 4 list, tab badge | – |
 | R2 | Screen 4 | Panel swap |
-| R3–R7, R9, R10 | Screen 4, after the action | Banner; R10 confirms first; R9 and R10 Accept is a disabled control until drafts are complete |
+| R3 | Removed 2026-12-14; nothing on the page reaches it | – |
+| R4–R7, R9, R10 | Screen 4, after the action | Banner; R10 confirms first; R9 and R10 Accept is a disabled control until drafts are complete |
 | R4 orphan | Screen 4, under the editor | Inline hint |
 | R8 | Not reachable from the page | – |
 | L1–L7 from Propose | Screen 4, under Propose | Inline hint |
@@ -74,6 +75,9 @@ Case IDs and copy are in `docs/product.md`, Cases.
 | U5 | Screen 2, Browse… | Banner on failure; cancel is silent |
 | U6 | Screen 5 log pane | Inline message in the pane |
 | U8, U9 | Any | Banner |
+| V1, V3, V4, V9 | The Claude Code session of `/flashcard-review-flagged`, in its chat; never on the page | Chat |
+| V2, V5–V8 | The `flashcards review` commands: the result as JSON on stdout, failures and INFO lines on stderr and in the log; the session reads them | Terminal |
+| V10 | Nowhere: not refused | – |
 
 ## The flows
 
@@ -109,12 +113,20 @@ Screens are named by their number in `docs/design.md`, Screen inventory.
 4. Move applies (M2) and shows `Cards moved`; decks, the deck lists and the log are fetched again.
 
 ### Review a flagged card
-1. Screen 4. Filter with the chips; select a row. The editor loads its Q and A, clears the guidance, closes any drafts.
-2. Classify with Split, Prereq or Rewrite (R3). The Propose button follows the class.
+1. Screen 4. Select a row; the list has no filter. The editor loads its Q and A, clears the guidance, closes any drafts.
+2. Propose rewrite, Propose prereqs and Propose split are offered on every flagged card, whatever its flag (decided 2026-12-14, `docs/product.md`, Review of flagged cards). While a proposal is pending the three are disabled, and the one pressed reads `Proposing…` (L1).
 3. Rewrite path: Propose rewrite fills the editor (L1); edit; Save rewrite (R4).
-4. Prereq and Split paths: Propose opens the drafts panel (L2); edit, add or remove drafts; Accept (R9), or confirm and Accept (R10).
+4. Prereq and split paths: Propose prereqs or Propose split opens the drafts panel of that kind (L2), replacing any drafts already open; edit, add or remove drafts; Accept (R9), or confirm and Accept (R10).
 5. Clear flag (R6) at any point.
 6. After a save, accept or clear, the editor closes and the list is fetched again.
+
+### Review flagged cards in a Claude Code session
+1. In a Claude Code session, in VS Code or the Terminal, the person types `/flashcard-review-flagged`, or asks for it in their own words (V1). The session runs `flashcards review list --json` (V2) and says how many cards are flagged.
+2. For each card in turn, the session shows it and the person picks Replace, Add prerequisites, Clear flag or Skip (V3).
+3. Replace and Add prerequisites: the session shows the drafts in full; the person asks for changes or gives the OK (V4). For Add prerequisites it first says that the original will be deleted, and whether a draft keeps its question (V6). On the OK it runs `flashcards review replace` (V5, V6), passing one JSON object through a quoted heredoc (V8), and reports the result.
+4. Clear flag runs `flashcards review clear-flag` (V7). Skip runs nothing.
+5. A failure is shown as printed, and the session waits for the person before the next card (V9).
+6. After the last card the session ends. The Review tab shows the changes on its next fetch.
 
 ### Read the log
 1. Screen 5. Pick All, SKIP or ERROR; Refresh fetches again; Copy puts the pane on the clipboard (U6).
@@ -133,7 +145,8 @@ No camera, notifications, sign-in or store purpose strings: the tool is not dist
 - The server behind each screen is asserted over HTTP in `tests/test_webui_api.py`, `tests/test_webui_migrate.py` and `tests/test_webui_review.py` (`docs/backend.md`, Tests).
 - No JavaScript runs in the suite: there is no browser and no JS test runner. What `app.js` renders, the banners and the copy it builds are checked by hand (the rows marked "by hand" in `docs/qa.md`, The cases as a checklist).
 - A screen change starts with its static assertions, written from its design and its cases before the markup or script changes. Copy is asserted as written in `docs/product.md` wherever a test touches it.
+- `tests/test_review_skill.py` reads the `/flashcard-review-flagged` skill file as text and asserts its frontmatter and that every command it gives is a `flashcards review` command (F-008). No Claude Code session runs in the suite: how a session goes, one card at a time with an OK before each write, is checked by hand, in F-008's gate (`docs/qa.md`, The cases as a checklist).
 
 ## Stage notes
 
-Frontend rows live in the feature files: stage 1, F-005; stage 2, F-002 and F-006.
+Frontend rows live in the feature files: stage 1, F-008 and F-005; stage 2, F-002 and F-006.

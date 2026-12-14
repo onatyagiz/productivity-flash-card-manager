@@ -6,7 +6,7 @@
 
 ## What the product is
 
-A CLI (Command-Line Interface) and local web control panel for one person who learns through Anki. Coding agents (Claude Code, Cursor, Gemini) append Q/A flashcards to a Markdown file as questions come up during work; this tool validates them against a shared taxonomy of categories and decks, imports only the not-yet-imported ones into Anki through AnkiConnect (CSV as a fallback), writes the import date back, and offers maintenance: deck migration, metadata repair, and an LLM-assisted review of cards flagged in Anki. It exists so that concepts met while working turn into spaced-repetition cards without manual card entry.
+A CLI (Command-Line Interface) and local web control panel for one person who learns through Anki. Coding agents (Claude Code, Cursor, Gemini) append Q/A flashcards to a Markdown file as questions come up during work; this tool validates them against a shared taxonomy of categories and decks, imports only the not-yet-imported ones into Anki through AnkiConnect (CSV as a fallback), writes the import date back, and offers maintenance: deck migration, metadata repair, and an LLM-assisted review of cards flagged in Anki, on the web Review tab or in a Claude Code session. It exists so that concepts met while working turn into spaced-repetition cards without manual card entry.
 
 ## Scope: build only this
 
@@ -17,14 +17,15 @@ The loop, step by step. Each step names the case groups below that cover it.
 3. **Gate.** A card on a proposed deck is held out of Anki until the person promotes the deck, from the Decks tab or `flashcards decks add`. Categories are not gated. (X)
 4. **Import.** `flashcards sync` imports every importable pending card through AnkiConnect, skips duplicates, and writes the `Imported:` date back. When Anki cannot be reached, `export-csv` then `mark-imported` do the same by hand. (S, E)
 5. **Study and flag.** The person reviews in Anki and flags a bad card with one keystroke. Anki does this; the tool does not.
-6. **Repair.** The Review tab lists flagged cards, classifies them (split, prereq, rewrite), and repairs them, by hand or from an LLM (Large Language Model) proposal, keeping Markdown and Anki in step. (R, L)
+6. **Repair.** Any flag means only "review this card"; its colour carries no class (decided 2026-12-14). The Review tab lists flagged cards and repairs them, by hand or from an LLM (Large Language Model) proposal. A Claude Code session the person starts with `/flashcard-review-flagged` goes through them one at a time instead (F-008). Both keep Markdown and Anki in step. (R, L, V)
 7. **Maintain.** Move cards between decks with scheduling kept (migrate), add the metadata lines old cards lack (reformat), edit the taxonomy, read the log, rename categories once (script). (M, N, X, U)
 8. **Version.** When the personal notes directory is a git repository, pull before reading and commit and push after writing. (G)
 
 macOS helpers start Anki and wait for AnkiConnect, and a Desktop app opens the control panel (`docs/release.md`, Builds and distribution).
 
-Four items are in scope and not yet built. Their build sketches, carried over from the former development plan, are in the Why of their feature files under `docs/features/`. The plan's item numbers are kept as names, because `CLAUDE.md`, Scope discipline, uses them.
+Five items are in scope and not yet built. The build sketches of the last four, carried over from the former development plan, are in the Why of their feature files under `docs/features/`, and the plan's item numbers are kept as names, because `CLAUDE.md`, Scope discipline, uses them.
 
+- **Review flagged cards in a Claude Code session** (F-008). Decided 2026-12-14. The person starts it with `/flashcard-review-flagged`, or asks for it in their own words, in a Claude Code session, in VS Code or the Terminal, and goes through every flagged card one at a time, deciding what happens to each. A change to a card is applied as new cards, and the existing card is deleted from Anki, never edited in place. Every read and write goes through the `flashcards review` commands. Cases V1 to V10.
 - **Second source file on Google Drive** (plan item 4; F-002). `sync`, `check` and the web UI work over more than one source file, so one sync imports from the local file and from the Drive file that Claude web appends to. Every command that works on the source file runs over every configured source file at once, and none offers a picker: `check`, `sync`, `export-csv`, `mark-imported`, `reformat`, `migrate`, and the Review tab, whose writes go to the file that holds the card's block. Decided 2026-12-06: a picker would let a migrate move a deck's Anki cards while leaving the other file's `Deck:` lines unrewritten, and would show the other file's blocks as Anki-only on the Review tab. `--file` still narrows a run to the one path given (C1). OPEN: decision D9, whether the Drive side keeps the existing file or starts a fresh one holding only Claude web cards; manual check T9 (`docs/qa.md`, Manual checks) feeds it. OPEN: decision D18, which file receives an append that has no original block (the paste inbox, inbox-merge, the drafts of an Anki-only card) when there are several; each still reads every file for its duplicate check.
 - **Paste inbox** (the first part of plan item 5; F-006). A web UI panel and `flashcards add --from-clipboard` / `--from-file` that validate pasted card blocks and append the valid ones as pending. No open decision.
 - **Cards from Gemini, Perplexity and Perplexity Comet** (plan item 5; F-003). Each assistant writes cards with one shared prompt and delivers them by the path its manual check finds, the paste inbox at worst. OPEN: decisions D10 (provenance: one file per assistant, or a `Source:` field) and D11 (standing instructions per assistant, or a pasted prompt); checks T10 to T12 feed them.
@@ -33,9 +34,9 @@ Four items are in scope and not yet built. Their build sketches, carried over fr
 ## Why it is shaped this way
 
 - **The Markdown block is the record, and import state lives inside it.** A card is pending until its own `Imported:` line holds a date. No database and no state shared between files or writers, so any number of agents can append, a re-run is a no-op, and a second source file needs nothing new. Anki is downstream of the file, never the other way round.
-- **Front is the join key.** Markdown and Anki are matched on the question text alone: Anki's duplicate check is the dedupe, and migrate and review find a card's Anki note by its Front. That is why a rewrite resolves the Anki note by the old Front before changing either side (R5).
+- **Front is the join key.** Markdown and Anki are matched on the question text alone: Anki's duplicate check is the dedupe, and migrate and review find a card's Anki note by its Front. That is why a rewrite resolves the Anki note by the old Front before changing either side (R5), and why a Claude Code session never edits Anki or the notes file itself, only through `flashcards review` (V1).
 - **Categories are open, decks are gated.** A category is only an Anki tag, cheap and reversible, so agents add to the list freely. A deck is a structural Anki object the person manages, so a new deck is proposed and its cards are held, never sent to Anki, until the person promotes it.
-- **One card's failure never blocks another, and destructive steps come last.** Invalid cards are skipped and logged while valid ones import; the exit code says whether anything was skipped. Bulk moves are dry runs unless applied. In the one delete path, the Markdown write happens first and the irreversible Anki delete strictly last (R10).
+- **One card's failure never blocks another, and destructive steps come last.** Invalid cards are skipped and logged while valid ones import; the exit code says whether anything was skipped. Bulk moves are dry runs unless applied. In the one delete path, the Markdown write happens first and the irreversible Anki delete strictly last (R10, V5).
 
 ## How to read the cases
 
@@ -49,7 +50,8 @@ Each case has an ID made of a group letter and a number, under a heading `### X1
 | E | CSV export and mark-imported |
 | N | Normalising old cards: reformat and the category cleanup |
 | M | Moving cards between decks |
-| R | Review of flagged cards |
+| R | Review of flagged cards on the web Review tab |
+| V | Review of flagged cards in a Claude Code session, and the `flashcards review` commands (V, because R is the web Review tab) |
 | L | LLM proposals and API keys |
 | G | Git integration for the personal repo |
 | C | Configuration and the source file |
@@ -84,10 +86,8 @@ Errors win over held: a card on a proposed deck that also has an error is invali
 | In Anki | An Anki note whose Front equals the question | Queue label: `new`, `learning`, `review`, `suspended`, `buried`, or `other` |
 | Anki-only | An Anki card with no Markdown block of the same question | `Anki-only` in the Review list (R1); counted by migrate (M7) |
 | Markdown-only | An imported block with no Anki card in the deck being migrated | Counted by migrate (M7) |
-| Flagged | Anki card flag 1 to 7 | Listed on the Review tab |
-| Classified | Flag 1 split (red), 2 prereq (orange), 3 rewrite (green) | Filter chips `Split`, `Prereq`, `Rewrite` |
-| Unclassified | Flag 4 to 7 | Filter chip `Unclass.` |
-| Deleted | The original of an accepted split | Gone from Markdown and from Anki |
+| Flagged | Anki card flag 1 to 7. Decided 2026-12-14: any flag means only "review this card", and its colour carries no class | Listed on the Review tab (R1) and by `flashcards review list` (V2) |
+| Deleted | The original of an accepted split (R10), or of a replace or added prerequisites in a session (V5, V6) | Gone from Markdown and from Anki |
 
 **A deck** in the taxonomy is approved, proposed (with the date and the agent that proposed it), or unknown (named on a card, in neither list). **A category** is listed or unknown.
 
@@ -97,7 +97,7 @@ Errors win over held: a card on a proposed deck that also has an error is invali
 
 | From | To | Trigger | Commits when |
 |---|---|---|---|
-| (none) | Pending | An agent appends a block; or R9 and R10 append drafts | The file write. For R9 and R10, one atomic write of the whole file |
+| (none) | Pending | An agent appends a block; or R9, R10, V5 and V6 append drafts | The file write. For R9, R10, V5 and V6, one atomic write of the whole file, which for R10, V5 and V6 also removes the original block |
 | Pending, importable | Imported | `sync` adds the note, or Anki reports it a duplicate (S6) | One atomic write of every such card's `Imported:` date, after the run's last `addNote`. A run that dies before that write leaves the cards pending; the next sync meets S6 and marks them (S12) |
 | Pending | Imported | `mark-imported` (E3, E4) | One atomic write after the CSV is read |
 | Pending, held | Pending, importable | The deck is promoted (X10) | The taxonomy file write |
@@ -105,10 +105,9 @@ Errors win over held: a card on a proposed deck that also has an error is invali
 | Pending, invalid | Pending, importable | The person fixes the block, or adds the deck or category to the taxonomy | The edit |
 | Any, deck A | Same state, deck B | `migrate --apply` (M2) | Anki first: one `changeDeck` batch; then one atomic write of the `Deck:` lines |
 | In Anki | Flagged | The person flags the card in Anki | Anki |
-| Flagged | Classified | Split, Prereq or Rewrite on the Review tab (R3) | The Anki flag write |
-| Flagged | In Anki, unflagged | Clear flag (R6), Save rewrite (R4), Accept prereqs (R9) | The flag clear, which is the last step of each |
+| Flagged | In Anki, unflagged | Clear flag (R6, V7), Save rewrite (R4), Accept prereqs (R9) | The flag clear, which is the last step of each |
 | Flagged | In Anki, rewritten and unflagged | Save rewrite (R4) | Note resolved first; Markdown write; then `updateNoteFields`; then the flag clear |
-| Classified split | Deleted, its drafts Pending | Accept split (R10) | Note resolved first; one atomic Markdown write that removes the block and appends the drafts; then `deleteNotes`, strictly last |
+| Flagged | Deleted, its drafts Pending | Accept split (R10); Replace or Add prerequisites in a session (V5, V6) | Note resolved first; one atomic Markdown write that removes the block and appends the drafts; then `deleteNotes`, strictly last |
 
 ## Cases
 
@@ -396,25 +395,28 @@ Errors win over held: a card on a proposed deck that also has an error is invali
 
 ### Review of flagged cards
 
+Decided 2026-12-14: any Anki flag, 1 to 7, means only "review this card". The colour carries no class, so the tab has no filter and nothing to classify, and Propose rewrite, Propose prereqs and Propose split, with their Accepts, are offered on every flagged card.
+
 ### R1. List flagged cards
 - **When:** the Review tab opens, and after every run and every review action.
-- **Does:** lists every Anki card with any flag, joined to its Markdown block by Front. Filter chips count each class. A row shows the question, deck and queue label, plus `Anki-only` for an orphan. The tab badge shows the count.
-- **Copy:** row meta `<deck> · <queue label>` and ` · Anki-only`; chips `All <n>`, `Split <n>`, `Prereq <n>`, `Rewrite <n>`, `Unclass. <n>`; empty `No flagged cards.`; empty filter `None in this filter.`
+- **Does:** lists every Anki card with any flag, joined to its Markdown block by Front, with no filter. A row shows the question, deck and queue label, plus `Anki-only` for an orphan. The tab badge shows the count.
+- **Copy:** row meta `<deck> · <queue label>` and ` · Anki-only`; empty `No flagged cards.`
 
 ### R2. Anki unreachable on the Review tab
 - **When:** the list cannot be fetched.
 - **Does:** the panel shows the message and a Start Anki button; the badge shows 0.
 - **Copy:** `<S9 message> Use Start Anki, then retry.`
 
-### R3. Classify a card
-- **When:** Split, Prereq or Rewrite under the list, with a card selected.
-- **Does:** writes Anki flag 1, 2 or 3; the card leaves Unclass.; the Propose button follows the class (L1, L2).
-- **Copy:** failure `Could not classify card`; a flag outside 1 to 3 `flag must be 1 (split), 2 (prereq), or 3 (rewrite); got <n>.`
+### R3. Classify a card (removed)
+- **When:** never. Decided 2026-12-14: flags carry no class, so there is nothing to classify. The Split, Prereq and Rewrite buttons, the classify endpoint and their copy are gone, and the ID is not reused.
+- **Does:** a request to the former classify path is an unknown API path (U9).
+- **Copy:** U9's `Unknown API path: <path>`.
 
 ### R4. Save a rewrite
 - **When:** Save rewrite in the Q/A editor.
 - **Does:** resolves the Anki note by the old Front (R5), rewrites the Markdown block's Q and A (multi-line answers kept), updates the note's fields with scheduling kept, clears the flag, then commits (G7). An orphan updates Anki only, with no commit. Both fields must be non-empty.
 - **Copy:** `Card rewritten`, detail the new question; failure `Rewrite failed`; orphan hint `Anki-only — save writes Anki, not Markdown.`; empty field `question must be non-empty` / `answer must be non-empty`.
+- OPEN: decision D20, whether the rule of a session (V5, V6), that new cards replace the existing card, which is deleted, applies to Save rewrite too. Until it closes, R4 stands as written: the note is edited in place, scheduling kept.
 
 ### R5. Old Front does not resolve
 - **When:** no Anki note, or more than one, has the old Front.
@@ -427,34 +429,88 @@ Errors win over held: a card on a proposed deck that also has an error is invali
 - **Copy:** `Flag cleared`, detail the question; failure `Could not clear flag`.
 
 ### R7. Review action while a run job is busy
-- **When:** classify, save, clear or accept while a run-bar job runs.
+- **When:** save, clear or accept on the Review tab while a run-bar job runs. A `flashcards review` write from a terminal or a session is not refused (V10).
 - **Does:** refused.
 - **Copy:** `A run job is busy — retry when it finishes.`
 
 ### R8. Review request missing a field
 - **When:** an API call lacks a required value. The UI always sends them; this guards the API.
 - **Does:** refused.
-- **Copy:** `card_id is required.`; `old_front is required.`; `card_id and flag are required.`
+- **Copy:** `card_id is required.`; `old_front is required.`
 
 ### R9. Accept prerequisite cards
-- **When:** Accept on the drafts panel of a card classified Prereq.
-- **Does:** appends each draft as a pending block (`Added:` today, empty `Imported:`), clears the original's flag, leaves its scheduling alone, commits (G7). The next sync imports the drafts under the usual gating. Accept stays disabled until every draft has Q, A, Category and Deck. The drafts panel closes on success. A card no longer flagged Prereq, as after a first Accept, is refused before anything is written, so a second Accept appends nothing.
-- **Copy:** button `Add <n> card(s)`; `Added <n> prereq cards`, detail the original question; failure `Could not accept drafts`; refusals `A draft card is missing its <field>.`, `Need at least one card to accept.` and `The card is no longer flagged Prereq; nothing was added.`
+- **When:** Accept on the prerequisite drafts panel (Propose prereqs, L2) of any flagged card.
+- **Does:** appends each draft as a pending block (`Added:` today, empty `Imported:`), clears the original's flag, leaves its scheduling alone, commits (G7). The next sync imports the drafts under the usual gating. Accept stays disabled until every draft has Q, A, Category and Deck. The drafts panel closes on success. A card no longer flagged, with any flag, as after a first Accept, is refused before anything is written, so a second Accept appends nothing. OPEN: decision D20, whether the original is deleted here too, as it is when prerequisites are added in a session (V6). Until it closes, R9 stands as written: the original is kept.
+- **Copy:** button `Add <n> card(s)`; `Added <n> prereq cards`, detail the original question; failure `Could not accept drafts`; refusals `A draft card is missing its <field>.`, `Need at least one card to accept.` and `The card is no longer flagged; nothing was added.`
 
 ### R10. Accept a split
-- **When:** Accept on the drafts panel of a card classified Split, after a confirm.
+- **When:** Accept on the split drafts panel (Propose split, L2) of any flagged card, after a confirm.
 - **Does:** resolves the note first (R5); in one atomic write removes the original block and appends the drafts as pending; then deletes the Anki note, with its scheduling history, strictly last; commits (G7). For an orphan, the Markdown removal is skipped and the drafts are still appended. If the delete fails after the write, the original stays flagged in Anki and shows as Anki-only.
 - **Copy:** confirm `Accepting the split permanently deletes the original card (note, scheduling history) from Anki. Continue?`; button `Replace original with <n> card(s)`; `Split into <n> cards`, detail the original question; failure `Could not accept drafts`.
+
+### Review in a Claude Code session
+
+Decided 2026-12-14 (F-008): the person reviews flagged cards in a Claude Code session they start, one card at a time, and decides what happens to each. Claude drafts, the person gives the OK, and the `flashcards review` commands write, through the same functions as the Review tab. Where the skill lives and how it is linked is `docs/release.md`, F8.
+
+### V1. Start a review session
+- **When:** the person asks for it in their own message, in a Claude Code session, in VS Code or the Terminal, from any working directory: by typing `/flashcard-review-flagged`, or in words like the trigger phrases its description lists (Copy). Decided 2026-12-14: it starts only on the person's own request, never on Claude's initiative, and no hook, schedule or other skill starts it, which keeps it clear of LLM repair the person did not start (Not built, deferred, and later).
+- **Does:** runs `flashcards review list --json` (V2), says how many cards are flagged, and takes them one at a time in the order listed (V3). Every read and every write goes through the `flashcards review` commands (V2, V5, V7). The session never calls AnkiConnect, the anki-connect skill or any other Anki tool, and never edits the notes file itself: Markdown and Anki are joined on Front, so a direct edit on one side would leave the other out of step. It runs on the person's own Claude Code session, with no API key and no per-call billing, so L4 to L9 do not apply. Decided 2026-12-14: the skill pre-approves the `flashcards review` commands and no other tool, so the person's OK in the chat is the one confirmation per card (V4). It ends after the last card, or when the person stops it; a card not yet reached stays flagged.
+- **Copy:** the skill's description lists, as written, the trigger phrases `review my flagged cards`, `review flagged flashcards`, `go through my flagged Anki cards`, `fix the flagged cards` and `flashcard review session`. The skill states its rules as written: `Run only when the person asks for it in their own message, never on your own initiative.` and `Every read and every write goes through flashcards review. Never call AnkiConnect, and never edit the notes file directly.` The session otherwise words its own messages. With no flagged card it shows R1's `No flagged cards.` and ends.
+
+### V2. List flagged cards from the CLI
+- **When:** `flashcards review list [--json]`.
+- **Does:** reads the source file and the taxonomy, and lists every Anki card with any flag, joined to its Markdown block by Front, Anki-only cards included, as R1 does. Writes nothing and does not pull. `--json` prints one JSON object on stdout for the session: `count`; `cards`, each with `card_id`, `note_id`, `flag`, `question`, `answer`, `category` (empty for an Anki-only card), `deck`, `queue_label` and `in_markdown`; and `taxonomy`, with `categories` and `approved_decks`. Exit 0. AnkiConnect unreachable is S9, exit 1; C1, C2 and X8 exit 2.
+- **Copy:** without `--json`, `<n> flagged card(s):`, then per card `  <card_id>  <q>  (<deck> · <queue label>)`, with ` · Anki-only` before the closing bracket for an Anki-only card; none, R1's `No flagged cards.`
+
+### V3. One flagged card
+- **When:** the session reaches a card.
+- **Does:** shows its question, answer, Category, Deck and queue label, and `Anki-only` for an Anki-only card, then asks what happens to it. Four choices: Replace (V5), Add prerequisites (V6), Clear flag (V7), Skip. Claude may suggest one; the person decides. Skip writes nothing: the card stays flagged and comes back in the next session. The session moves to the next card only when this one is applied, cleared or skipped.
+- **Copy:** the choices are named `Replace`, `Add prerequisites`, `Clear flag` and `Skip`.
+
+### V4. Drafts and the OK
+- **When:** the person chooses Replace or Add prerequisites.
+- **Does:** Claude drafts the new card or cards under the card-quality rules of L1 (self-contained, acronyms expanded, an optional `(Reminder: …)` prefix, one idea, plain text), following the person's guidance, or takes the text the person gives. Each draft takes the original's Category and Deck, as L2 says, unless the person names another that is in the taxonomy lists V2 returns; an Anki-only card has no Category, so the person names one. The drafts are shown in full, Q, A, Category and Deck for each, and are applied only after the person's OK in the chat for this card. A change the person asks for is redrafted and shown again before any OK. One OK applies one card's drafts, never several cards' at once, so the session is not a bulk review action (Not built, deferred, and later).
+- **Copy:** the skill states its rule as written: `Apply nothing before the person's OK for this card.` The drafts' wording is Claude's.
+
+### V5. Replace
+- **When:** the person OKs the drafts of a Replace: one card, which is a rewrite, or several, which is a split. Add prerequisites takes the same path (V6).
+- **Does:** `flashcards review replace` takes the R10 path: pull (G3); resolve the note by the old Front (R5); one atomic write that removes the original block and appends the drafts as pending blocks (`Added:` today, empty `Imported:`); then `deleteNotes` on the original, strictly last; commit (G7). Decided 2026-12-14: in a session, a change is applied as new cards and the existing card is deleted from Anki, never edited in place. So the original's review history is lost with its note, and the new cards start as new cards at the next sync. For an Anki-only card the Markdown removal is skipped and the drafts are still appended. A draft may keep the original's question, since the note is gone before the next sync adds the new one. If the delete fails after the write, the outcome is R10's.
+- **Copy:** stdout one JSON object `{"added": <n>, "note_id": <id>, "in_markdown": <true or false>}`; INFO `Replaced '<q>' with <n> card(s)`; the commit message is in `docs/backend.md`, Write paths; failures V8, V9.
+
+### V6. Add prerequisite cards
+- **When:** the person OKs the drafts of Add prerequisites.
+- **Does:** Decided 2026-12-14: in a session, adding prerequisites is a replace. The session runs `flashcards review replace` (V5) with the prerequisite drafts, so the original's Markdown block is removed in the same atomic write that appends them, and its Anki note is deleted strictly last, with its review history. The person decides whether one of the drafts carries the original card's content. Before asking for the OK, the session says that the original will be deleted, and points it out when no draft keeps the original's question. The Review tab's Accept prereqs is unchanged and keeps the original (R9; OPEN: decision D20).
+- **Copy:** the skill states its rule as written: `Adding prerequisites deletes the original card: say so before asking for the OK, and say when no draft keeps the original's question.` Output, INFO line and commit message as V5.
+
+### V7. Clear the flag
+- **When:** the person chooses Clear flag. It writes no card text, so there is no draft, and the choice is the OK.
+- **Does:** `flashcards review clear-flag` takes the R6 path: sets the flag to 0 and changes nothing else. No pull and no commit, as on the Review tab.
+- **Copy:** stdout one JSON object `{"cleared": true, "card_id": <id>}`; INFO `Flag cleared on card <card_id>`; failures V8, V9.
+
+### V8. Input to a review write
+- **When:** `flashcards review replace` or `clear-flag` reads its input: one JSON object on standard input, the same body the matching web endpoint takes (`card_id`, `old_front` and `cards` for replace, as Accept split; `card_id` for clear-flag). Each draft in `cards` has `question`, `answer`, `category` and `deck`. The session passes the object through a quoted heredoc, so no card text goes through shell quoting.
+- **Does:** input that is not valid JSON, is not one object, lacks a required value, or holds an incomplete draft is refused with exit 2 before anything is read or written.
+- **Copy:** `Input is not valid JSON: <e>`; U9's `JSON body must be an object`; R8's `card_id is required.` and `old_front is required.`; R9's `A draft card is missing its <field>.` and `Need at least one card to accept.`
+
+### V9. A review command fails
+- **When:** a `flashcards review` command meets AnkiConnect unreachable, an old Front that does not resolve, or a personal-repo failure.
+- **Does:** exits as How to read the cases says, with the case's copy on stderr and nothing on stdout. S9 exits 1 with nothing written, since replace resolves the note (R5) before it writes. R5 exits 2 with nothing written. G4 and G5 exit 2 before anything is read. G6 exits 2 after the write, which stands. The session shows the message as printed, says whether anything changed, and goes on only when the person says so.
+- **Copy:** the case's own: S9, R5, G4 to G6.
+
+### V10. A review write while the web UI runs a job
+- **When:** a `flashcards review` write runs while a run-bar job (U1) runs in the web UI.
+- **Does:** not refused. The run-job lock (R7; `docs/backend.md`, The invariants, 9) lives in the web server's process, and no CLI command sees it, as with `sync` or `migrate --apply` from a terminal today. Each write is atomic, but a web Sync that read the source file before the review write, and writes its dates after it, writes back the lines it read: the review's Markdown change is lost while its Anki change stands. OPEN: decision D19, whether CLI writes and the web server share one lock.
+- **Copy:** none.
 
 ### LLM proposals and API keys
 
 ### L1. Propose a rewrite
-- **When:** Propose rewrite on a card classified Rewrite or unclassified, with the model picked from `[llm].models` and optional guidance.
+- **When:** Propose rewrite on any flagged card, with the model picked from `[llm].models` and optional guidance.
 - **Does:** asks the model for a better Q/A under the card-quality rules (self-contained, acronyms expanded, an optional `(Reminder: …)` prefix, one idea, plain text) and fills the editor. Writes nothing; Save rewrite (R4) applies it.
 - **Copy:** button `Propose rewrite`, while waiting `Proposing…`; hint `Proposal from <model> — edit freely, then Save rewrite.`
 
 ### L2. Propose prerequisite or split drafts
-- **When:** Propose prereqs (cards classified Prereq) or Propose split (cards classified Split).
+- **When:** Propose prereqs or Propose split, on any flagged card. The three Propose buttons stand side by side; the card's flag does not choose among them.
 - **Does:** asks for 1 to 4 prerequisite cards, or 2 to 4 cards that together replace the original. Drafts inherit the original's Category and Deck; the model never picks them. Drafts are editable and removable, and more can be added. Writes nothing.
 - **Copy:** hint `Drafts from <model> — edit, then accept.`; panel titles `Proposed split — replaces the original card` and `Proposed prerequisite cards — the original stays`; hints `Accepting deletes the original note from Anki (after a confirm).` and `Accepted cards are added as pending and imported by the next sync.`
 
@@ -628,12 +684,12 @@ Strings by screen (screen numbers from `docs/design.md`, Screen inventory):
 | 1. Tabs | `Config`, `Decks <n>` (approved plus proposed), `Review <n>` (flagged), `Logs` |
 | 2. Config | Cards `Source`, `Behaviour & logging`, `LLM API keys`. Labels `Source file`, `AnkiConnect URL`, `Taxonomy file` (hint `Shared categories & decks, read by all agents.`), `Unknown deck`, `Unknown category` (options `error — skip the card and report it`, `warn — import anyway, log a warning`), `Log level`, `Log file` (hint `Empty = stderr only.`), `Keys file`, `Anthropic`, `OpenAI`, `Gemini` (placeholder `paste a key to set or replace`); footer `Config: <path>`; buttons `Browse…`, `Save keys`, `Test connection`, `Reset to defaults`, `Save` / `Saved` |
 | 3. Decks | Card `Approved decks <n>`: button `Suggest from source`, placeholder `New deck name, e.g. Statistics`, `Add`, row `Remove`. Card `Move cards between decks`: hint `Moves the Anki cards (scheduling stays intact) and rewrites the matching Markdown Deck: lines — pending cards included.`, labels `From deck`, `To deck` (hint `Approved decks only.`), buttons `Preview`, `Move <n> card(s)`, `Cancel`. Card `Proposed decks <n>`: hint `Suggested by agents; cards using them are held from Anki until you promote the deck.`, row `<deck> — proposed by <agent> on <date>`, `Promote`, `Reject`. Card `Categories <n>`: hint `Open list — agents may add to it directly.`, placeholder `New category, e.g. AI/ML` |
-| 4. Review | Card `Flagged cards <n>`; classify `Split`, `Prereq`, `Rewrite`; editor labels `Q`, `A`, `Guidance for the LLM (optional)` (placeholder `e.g. expand the acronyms, keep one idea`); buttons `Save rewrite`, `Clear flag`, `Propose rewrite` / `Propose prereqs` / `Propose split`; drafts `Q (card <n>)`, `A`, `Category`, `Deck`, `Remove`, `Add card`, `Cancel` |
+| 4. Review | Card `Flagged cards <n>`; editor labels `Q`, `A`, `Guidance for the LLM (optional)` (placeholder `e.g. expand the acronyms, keep one idea`); buttons `Save rewrite`, `Clear flag`, and the three buttons `Propose rewrite`, `Propose prereqs`, `Propose split`, all offered on every flagged card; drafts `Q (card <n>)`, `A`, `Category`, `Deck`, `Remove`, `Add card`, `Cancel` |
 | 5. Logs | Title `Logs`; buttons `Refresh`, `Copy`; filters `All`, `SKIP`, `ERROR` |
 
 ## Not built, deferred, and later
 
-**Explicitly not needed.** Multi-user or hosted use, and with it sign-in. Note types other than Anki Basic, and media on cards. Reading or writing per-card FSRS state, which AnkiConnect does not expose. LLM repair the person did not start. Bulk review actions across many cards. Repair actions for flag colours 4 to 7. Adopting Anki-only orphans into Markdown. Postponing a prereq card's original (`setDueDate`). Starting Anki on anything but macOS.
+**Explicitly not needed.** Multi-user or hosted use, and with it sign-in. Note types other than Anki Basic, and media on cards. Reading or writing per-card FSRS state, which AnkiConnect does not expose. LLM repair the person did not start. Bulk review actions across many cards. Adopting Anki-only orphans into Markdown. Postponing a prereq card's original (`setDueDate`). Starting Anki on anything but macOS.
 
 **Deliberately not built.**
 - Subdeck hierarchy (plan item 2) and per-card priority tiers (plan item 3): parked until card volume makes them worth it.

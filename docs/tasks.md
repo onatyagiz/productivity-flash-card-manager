@@ -12,7 +12,7 @@ Where we are and what is next. Features live one file each under `docs/features/
 
 **Phase:** scoping. The phases and the gate between them are in `CLAUDE.md`, Phases.
 
-Still scoping. The project was converted on 2026-12-06 from an existing codebase at 19b67df; the six role documents are drafted from the code, and the old plans and specs are deleted, what still mattered in them moved into the role documents and the feature files. Decisions D12 to D17 closed on 2026-12-06, and the person accepted all fifteen corrections below the same day. D4 to D11 stay open: D10 and D11 block stage 3, D4 to D6 stage 4, D7 and D8 nothing, and D9 one stage 2 row (F-002-R1). D18, raised by the answer to D17, blocks F-002-B5 in stage 2 and F-004-B1 in stage 4. Stage 1 is F-001 and F-005, and no open decision blocks it. Awaiting the evaluator's gate check.
+Still scoping. The project was converted on 2026-12-06 from an existing codebase at 19b67df; the six role documents are drafted from the code, and the old plans and specs are deleted, what still mattered in them moved into the role documents and the feature files. Decisions D12 to D17 closed on 2026-12-06, and the person accepted all fifteen corrections below the same day. D4 to D11 stay open: D10 and D11 block stage 3, D4 to D6 stage 4, D7 and D8 nothing, and D9 one stage 2 row (F-002-R1). D18, raised by the answer to D17, blocks F-002-B5 in stage 2 and F-004-B1 in stage 4. Decided 2026-12-14: flags carry no class anywhere, and flagged cards are reviewed in a Claude Code session the person starts with `/flashcard-review-flagged`, through new `flashcards review` commands (F-008, `docs/product.md`, Review of flagged cards and V1 to V10). F-008 joins stage 1 as the current development item, after F-001 and before F-005, which now depends on it; C11 is reworded to match. D19 and D20, raised by it, block nothing. Stage 1 is F-001, F-008 and F-005, and no open decision blocks it. Awaiting the evaluator's gate check.
 
 ## Stages
 
@@ -20,7 +20,7 @@ Each stage delivers something a person can see hold. A feature names its stage i
 
 | Stage | Delivers |
 |---|---|
-| 1 | Baseline and corrections: the converted codebase holds under the template, and the code agrees with its documents. The test command passes on main, the features index is current, the pre-commit hook runs on every commit (F-001), and the fifteen accepted corrections are applied (F-005). |
+| 1 | Baseline, review in a Claude Code session, and corrections: the converted codebase holds under the template, flagged cards are reviewed one at a time in a session the person starts, and the code agrees with its documents. The test command passes on main, the features index is current, the pre-commit hook runs on every commit (F-001); flags carry no class, and `/flashcard-review-flagged` takes the flagged cards one at a time through `flashcards review`, replacing, adding prerequisites, clearing or skipping each after the person's OK (F-008); and the fifteen accepted corrections are applied, C11 to the classless review (F-005). |
 | 2 | A second source file and the paste inbox: one sync imports the pending cards of the local notes file and of the Drive file Claude web appends to, each card's date written back into its own file (F-002, plan item 4); card blocks pasted from any chat are validated and appended as pending, from the web UI or the CLI (F-006). |
 | 3 | Cards from other assistants: Gemini, Perplexity and Comet deliver cards with the shared prompt, each card traceable to its assistant (F-003, plan item 5). |
 | 4 | Chat capture from claude.ai: cards harvested from past chats, mobile included, land in an inbox that `flashcards inbox-merge` merges into the notes file for the next sync (F-004, plan item 1). |
@@ -33,6 +33,7 @@ Each stage delivers something a person can see hold. A feature names its stage i
 |---|---|---|---|---|
 | 1 | F-001 Baseline under the template | auto | 0/3 done | not started |
 | 1 | F-005 Corrections | auto | 0/15 done | not started |
+| 1 | F-008 Review flagged cards in a Claude Code session | human_test | 0/7 done | not started |
 | 2 | F-002 Second source file on Google Drive | human_test | 0/8 done | not started |
 | 2 | F-006 Paste inbox | human_test | 0/4 done | not started |
 | 3 | F-003 Cards from other assistants | human_test | 0/2 done | not started |
@@ -41,11 +42,11 @@ Each stage delivers something a person can see hold. A feature names its stage i
 
 Ready to start: F-001 Baseline under the template.
 
-Waves, by dependency: 1: F-001; 2: F-004, F-005; 3: F-002, F-006, F-007; 4: F-003.
+Waves, by dependency: 1: F-001; 2: F-004, F-008; 3: F-005; 4: F-002, F-006, F-007; 5: F-003.
 
-Longest chain: F-001, F-005, F-006, F-003 (4 features).
+Longest chain: F-001, F-008, F-005, F-006, F-003 (5 features).
 
-Hubs: F-001 (6 dependants, gated auto; consider human_approve), F-005 (3 dependants, gated auto; consider human_approve).
+Hubs: F-001 (7 dependants, gated auto; consider human_approve), F-005 (3 dependants, gated auto; consider human_approve), F-008 (3 dependants).
 
 Graph: `docs/graph.md`.
 <!-- /generated:index -->
@@ -65,6 +66,8 @@ No decision behind these. Do not assume a default.
 | D10 | Provenance for multi-assistant cards: one file per assistant (no format change, several `source_files` entries) or a `Source:` metadata line in the card (format change, parser and reformat work). Leaning per-assistant files; decide with D9. | Product | F-003-B3, F-003-R1 | open |
 | D11 | Whether each assistant gets standing instructions (Gemini Gems, Perplexity Spaces, Comet's memory) pointing at the shared prompt file, or the prompt is pasted per session. Standing instructions are preferred once T10 to T12 show the file is readable from each app. | Product | F-003-R1 | open |
 | D18 | With several source files, which file receives an append that has no original block: the paste inbox (F-006), `inbox-merge` (F-004), and Accept on the drafts of an Anki-only card (R9, R10). D17 settled that every command runs over all the files at once, so each of these reads every file for its duplicate check, and a write to an existing block goes to the file that holds it; it did not settle where a new block goes. (`docs/product.md`, Scope: build only this.) | Product | F-002-B5, F-004-B1 | open |
+| D19 | Whether CLI writes and the web server share one lock. The run-job lock lives in the web server's process, so a `flashcards review` write from a session, like a terminal `sync` or `migrate --apply`, is not refused while a web job runs, and a web Sync that read the file before it can write back over its Markdown change (`docs/product.md`, V10; `docs/backend.md`, The invariants, 9). | Backend | none | open |
+| D20 | Whether the rule of a Claude Code review session, that new cards replace the existing card and it is deleted (`docs/product.md`, V5, V6), also applies on the Review tab: to Save rewrite, which edits the note in place with scheduling kept (R4), and to Accept prereqs, which keeps the original (R9). Until it closes, R4 and R9 stand as written. | Product | none | open |
 
 ## Corrections to apply
 
@@ -82,7 +85,7 @@ Live items only. Applied ones are struck from this list, not kept. Every correct
 | C8 | `check` and `sync` disagree on a card with a stray line after its last field: `check` fails it, while `sync` and `export-csv` import it, because a parse issue past the card's last recognised line is not attributed to the card. `sync` must skip such a card as `check` fails it. `docs/product.md`, P2, states the intended behaviour. | Backend | F-005-B4 | accepted |
 | C9 | `mark-imported` without `--from-csv` marks every pending card, invalid and held ones included, so a broken or held card is dated as if it were in Anki. It must mark only the cards that would actually sync; invalid and held cards stay pending. `docs/product.md`, E4. | Backend | F-005-B5 | accepted |
 | C10 | Deck and category edits from the web UI do not pull the personal repo first, while the CLI's `decks add` and `decks remove` do. They must pull first, like the CLI. `docs/product.md`, G3. | Backend | F-005-B6 | accepted |
-| C11 | Accept prereqs is not safe twice: a second Accept for the same card appends the drafts again. A second Accept must be refused or a no-op, and the drafts panel clears after a successful Accept. Raised as Frontend; the page already clears and hides the drafts panel on success (`acceptReviewDrafts` in `app.js`), so what remains is the server refusing a card no longer flagged Prereq, a Backend row. `docs/product.md`, R9. | Backend | F-005-B7 | accepted |
+| C11 | Accept prereqs is not safe twice: a second Accept for the same card appends the drafts again. A second Accept must be refused or a no-op, and the drafts panel clears after a successful Accept. Raised as Frontend; the page already clears and hides the drafts panel on success (`acceptReviewDrafts` in `app.js`), so what remains is the server refusing a card no longer flagged, a Backend row. Reworded 2026-12-14: flags carry no class, so the test is any flag, not flag 2, the copy is `The card is no longer flagged; nothing was added.`, and the refusal is the web endpoint's alone, since a session adds prerequisites as a replace (`docs/product.md`, V6); F-005-B7 comes after F-008-B1, which rewrites the same review code. `docs/product.md`, R9. | Backend | F-005-B7 | accepted |
 | C12 | The reject-deck confirm says the cards stay held, but rejecting makes them unknown-deck cards. The confirm must say so: skipped under `"error"`, imported into a new Anki deck under `"warn"`. `docs/product.md`, X13, holds the new copy. | Frontend | F-005-F3 | accepted |
 | C13 | The web preview of a move ends "— details in Logs", but the preview writes no log lines. The sentence is dropped. `docs/product.md`, M7, holds the new copy. | Frontend | F-005-F4 | accepted |
 | C14 | The malformed proposed-deck warning is built (`src/flashcards/taxonomy.py`) but no command shows it. `check` and `sync` must print it. `docs/product.md`, X9. | Backend | F-005-B8 | accepted |

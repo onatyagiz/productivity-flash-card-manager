@@ -95,9 +95,9 @@ Every case in `docs/product.md`, Cases. Tests are named `file::test`; a file alo
 | M7 | `test_deck_migration.py::test_plan_reports_discrepancies_without_blocking` | Counted, not blocking; the UI line has no "details in Logs" (C13) |
 | M8 | `test_webui_migrate.py::test_get_migrate_decks_unreachable_anki_is_502`, `test_webui_static.py::test_anki_down_state_offers_start_anki`, `test_cli_migrate.py::test_unreachable_anki_exits_1` | 502 with the hint; panel swap; CLI exit 1 |
 | M9 | `test_webui_migrate.py::test_apply_while_run_job_busy_is_409`, `test_webui_migrate.py::test_plan_requires_both_decks` | 409; 400 |
-| R1 | `test_review.py::test_list_joins_markdown_and_marks_orphans`, `test_review.py::test_fetch_flagged_uses_any_flag_query`, `test_webui_review.py::test_get_flags_joins_markdown_and_orphans` | Joined rows; orphans marked |
+| R1 | `test_review.py::test_list_joins_markdown_and_marks_orphans`, `test_review.py::test_fetch_flagged_uses_any_flag_query`, `test_webui_review.py::test_get_flags_joins_markdown_and_orphans`, `test_webui_static.py` (F-008-F1) | Joined rows; orphans marked; no class in the payload and no filter on the page |
 | R2 | `test_webui_review.py::test_get_flags_unreachable_anki_is_502`, `test_webui_static.py::test_review_anki_down_offers_start_anki` | 502; panel swap |
-| R3 | `test_review.py::test_classify_flag_sets_triage_color`, `test_webui_review.py::test_classify_sets_anki_flag_only`, `test_webui_review.py::test_classify_rejects_reserved_flag` | Flag set; 4 to 7 refused |
+| R3 | Removed 2026-12-14. F-008-B1's tests, which replace the three classify tests | The former classify path is an unknown API path (U9); nothing in `review.py` or the page sets a class |
 | R4 | `test_review.py::test_rewrite_updates_markdown_anki_and_clears_flag`, `::test_rewrite_orphan_updates_anki_only`, `test_webui_review.py::test_rewrite_updates_markdown_anki_flag_and_commits`, `::test_rewrite_orphan_skips_markdown_and_git`, `test_writeback.py::test_set_qa_*` | Markdown, Anki, flag, commit; orphan Anki only |
 | R5 | `test_review.py::test_rewrite_resolves_note_by_old_front_before_mutating`, `::test_rewrite_errors_when_old_front_missing`, `::test_rewrite_errors_when_old_front_is_ambiguous`, `::test_accept_split_resolves_the_note_before_writing`, `test_webui_review.py::test_accept_split_missing_front_is_400_and_touches_nothing` | Refused, nothing written |
 | R6 | `test_review.py::test_clear_flag_only_touches_the_flag`, `test_webui_review.py::test_clear_flag_does_not_rewrite` | Flag 0 only |
@@ -105,6 +105,16 @@ Every case in `docs/product.md`, Cases. Tests are named `file::test`; a file alo
 | R8 | `test_webui_review.py::test_rewrite_requires_fields` | 400 |
 | R9 | `test_review.py::test_accept_prereqs_*`, `test_webui_review.py::test_accept_prereqs_*`, `test_writeback.py::test_append_cards_*` | Pending blocks appended; flag cleared; incomplete refused; a second Accept refused, nothing appended (C11) |
 | R10 | `test_review.py::test_accept_split_*`, `test_webui_review.py::test_accept_split_*`, `test_webui_static.py::test_split_accept_asks_for_confirmation`, `test_writeback.py::test_delete_block_*` | One write; delete last; confirm present |
+| V1 | `test_review_skill.py` (F-008-B5); the session by hand, in F-008's gate | The description lists the trigger phrases and the skill states it runs only on the person's own request; every command it gives is a `flashcards review` command; it names no AnkiConnect address or action |
+| V2 | `test_cli_review.py` (list, F-008-B2) | The JSON object as V2 gives it; the text copy; nothing written, no pull; S9 exits 1 |
+| V3 | `test_review_skill.py` (the four choice names); by hand, in F-008's gate | One card at a time; Skip writes nothing |
+| V4 | `test_review_skill.py` (the L1 rules and the OK); by hand, in F-008's gate | Drafts shown in full; nothing applied without the person's OK |
+| V5 | `test_cli_review.py` (replace, F-008-B3) | One atomic write; delete last; commit; one draft accepted; an Anki-only card's drafts appended and its note deleted |
+| V6 | `test_cli_review.py` (replace, F-008-B3), `test_review_skill.py` (the V6 rule line); by hand, in F-008's gate | As V5: drafts appended, the original block removed, the note deleted last; the deletion said before the OK |
+| V7 | `test_cli_review.py` (clear-flag, F-008-B4) | Flag 0 only; no pull, no commit |
+| V8 | `test_cli_review.py` (input, F-008-B3) | Exit 2 with the copy; nothing read or written |
+| V9 | `test_cli_review.py` (failures, F-008-B3) | S9 exit 1, R5 exit 2, G4 exit 2, each with nothing written |
+| V10 | Not covered by a test; OPEN D19 | – |
 | L1 | `test_review.py::test_propose_rewrite_*`, `test_webui_review.py::test_propose_uses_the_config_default_model`, `::test_propose_accepts_a_model_override` | Prompt carries the card, guidance and rules; nothing written |
 | L2 | `test_review.py::test_propose_cards_*`, `test_webui_review.py::test_propose_prereq_kind_returns_card_drafts`, `::test_propose_split_kind_uses_the_split_prompt` | Drafts returned; nothing written |
 | L3 | `test_review.py::test_propose_rewrite_rejects_a_reply_missing_fields`, `::test_propose_cards_rejects_empty_or_malformed_replies`, `::test_propose_cards_split_requires_at_least_two`, `test_webui_review.py::test_propose_bad_llm_reply_is_502` | Each message |

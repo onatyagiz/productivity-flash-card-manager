@@ -13,9 +13,10 @@ Facts about accounts and outside services carry the date they were checked. Rech
 - **Name.** productivity-flash-cards. The Python package and the command are both `flashcards`, version 0.1.0 (`pyproject.toml`).
 - **Code repository.** `github.com/onatyagiz/productivity-flash-card-manager`.
 - **Desktop app.** `~/Desktop/Flashcards UI.app`, an AppleScript applet compiled from `scripts/open-ui.applescript`. No bundle identifier is registered anywhere; nothing is signed.
+- **Review skill.** `/flashcard-review-flagged` (F-008; `docs/product.md`, V1 to V10). Its one file is `skills/flashcard-review-flagged/SKILL.md` in the code repository, linked into the person's Claude Code skills as `~/.claude/skills/flashcard-review-flagged` (F8).
 - **Design project.** Claude Design, **Flashcards Control Panel** (`docs/design.md`, Reading the designs).
 - **Addresses the tool depends on.** AnkiConnect at `http://127.0.0.1:8765`; `https://api.anthropic.com/v1/messages`; `https://api.openai.com/v1/chat/completions`; `https://generativelanguage.googleapis.com/v1beta/models/<model>:generateContent`; the personal repo's GitHub remote.
-- **Machine-specific paths.** `scripts/open-ui.sh` and `scripts/open-ui.applescript` hold the repository's absolute path on this Mac; moving the repository means editing both and rebuilding the app (F5).
+- **Machine-specific paths.** `scripts/open-ui.sh` and `scripts/open-ui.applescript` hold the repository's absolute path on this Mac; moving the repository means editing both and rebuilding the app (F5). `skills/flashcard-review-flagged/SKILL.md` holds it too, in the path of `.venv/bin/flashcards` that it runs; moving the repository means editing it and linking it again (F8).
 
 ## Accounts
 
@@ -27,11 +28,13 @@ Checked 2026-12-06.
 | Google | Google Drive, through Drive for Desktop: the taxonomy file and its version history, and the second source file (F-002) | In use |
 | Anthropic, OpenAI, Google AI Studio (Gemini) | LLM proposals on the Review tab, billed per call | Which keys are set is shown on the Config tab (`docs/product.md`, L8), not recorded here |
 | Anki desktop, with the AnkiConnect add-on (code 2055492159 on ankiweb.net) | Import, migrate, review | Installed |
-| claude.ai | The Claude Design project; Claude web writes cards (F-002, F-004) | In use |
+| claude.ai | The Claude Design project; Claude web writes cards (F-002, F-004); Claude Code runs the `/flashcard-review-flagged` session (F-008) on the person's own plan, with no API key | In use |
 
 ## Builds and distribution
 
 There is no build artefact. The tool runs from an editable install in the repository's `.venv` (F1), so a change on disk is live at the next command. There are no testers and no other users; distribution is the person's own Mac. The Desktop app is the one packaged thing, rebuilt by hand when its script changes (F5).
+
+The `/flashcard-review-flagged` skill is distributed by a link, made once (F8). Its file lives in the code repository, under `skills/`, rather than in `.claude/skills/` or only in `~/.claude/skills/`, for three reasons. It is part of the product, not of the build: `.claude/` holds the build's own machinery (the agents, their hooks and the `features` and `overnight` skills), and the implementer's hook refuses edits there. In the repository it is versioned with the `flashcards review` commands it calls, and the suite reads it (`docs/qa.md`, The cases as a checklist, V1). Linked from `~/.claude/skills/`, the way the person's other skills kept in a repository are linked, it is offered in every Claude Code session, in VS Code or the Terminal, whatever the working directory. It runs the command by the absolute path of the repository's `.venv/bin/flashcards`, so it needs no `flashcards` on the `PATH`, and an edit to it is live at the next session.
 
 ## Store rules that are build requirements
 
@@ -91,7 +94,12 @@ There is one environment, so "rehearse first" means: run the dry run where the c
 - **Steps:** Config tab → LLM API keys: paste the key, Save keys, Test connection. Or edit the keys file by hand and keep it at mode 600; or export the environment variable, which wins over the file (`CLAUDE.md`, Stack). From a shell, `flashcards llm-ping --model <provider:model>` checks one end to end.
 - **Trace:** the keys file, outside every repository. Never a commit.
 
+### F8. Link the review skill
+- **When:** once, after F-008 adds `skills/flashcard-review-flagged/SKILL.md`; again if the repository moves, after the path in that file is edited.
+- **Steps:** run by the person, since it writes outside the repository: `ln -s <repo>/skills/flashcard-review-flagged ~/.claude/skills/flashcard-review-flagged`, with the repository's absolute path. Start a new Claude Code session outside the repository and check that `/flashcard-review-flagged` is offered. A session writes the live collection and the live notes file, so the first one is F-008's hand check, on scratch cards.
+- **Trace:** the link in `~/.claude/skills/`; each write of a session leaves its commit in the personal repo (`docs/backend.md`, Write paths).
+
 ## Lead times and costs
 
 - **Lead time.** An LLM provider account and API key must exist before Propose works; the rest of the product runs without one. The AnkiConnect add-on must be installed in Anki before `sync`, `migrate` or the Review tab work; `export-csv` does not need it.
-- **Costs.** Anki desktop, the AnkiConnect add-on, the private GitHub repository and the existing Google Drive cost nothing extra. LLM calls are billed per use by each provider; the per-call figures have not been checked.
+- **Costs.** Anki desktop, the AnkiConnect add-on, the private GitHub repository and the existing Google Drive cost nothing extra. LLM calls are billed per use by each provider; the per-call figures have not been checked. A `/flashcard-review-flagged` session is not billed per call: it runs on the person's own Claude Code plan.
