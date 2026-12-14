@@ -4,6 +4,7 @@ plus the settings surface: config | decks | logs | ui."""
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -30,8 +31,10 @@ from .deck_migration import (
 )
 from .llm import LLMClient, LLMError, key_env
 from .logging_setup import logger, setup_logging
+from .models import Card
 from .parser import parse_file
 from .reformat import run_reformat
+from .review import fetch_flagged
 from .settings import (
     DEFAULT_LOG_LIMIT,
     SettingsError,
@@ -139,6 +142,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_deck_rm.add_argument("name")
     decks_sub.add_parser("suggest", parents=[common],
                          help="decks used by pending cards but not allowlisted")
+
+    p_review = sub.add_parser("review", help="work on cards flagged in Anki")
+    review_sub = p_review.add_subparsers(dest="review_command", required=True)
+    p_review_list = review_sub.add_parser(
+        "list", parents=[common], help="list every flagged card")
+    p_review_list.add_argument("--json", action="store_true",
+                               help="print one JSON object instead of text")
 
     p_logs = sub.add_parser("logs", parents=[common], help="show the log file")
     p_logs.add_argument("--limit", type=int, default=DEFAULT_LOG_LIMIT,
@@ -315,6 +325,39 @@ def cmd_decks(args, config: Config) -> int:
     return 2
 
 
+REVIEW_CARD_KEYS = ("card_id", "note_id", "flag", "question", "answer", "deck",
+                    "queue_label", "category", "in_markdown")
+
+
+def cmd_review(args, config: Config) -> int:
+    if args.review_command == "list":
+        path = resolve_source(args.file, config)
+        taxonomy = load_taxonomy(config.taxonomy_file)
+        md_cards, _, _ = parse_file(path)
+        rows = fetch_flagged(AnkiClient(config.anki_connect_url), md_cards,
+                             categories=taxonomy.categories)
+        if args.json:
+            cards = [{k: v for k, v in r.to_dict().items() if k in REVIEW_CARD_KEYS}
+                     for r in rows]
+            print(json.dumps({
+                "count": len(cards),
+                "cards": cards,
+                "taxonomy": {"categories": list(taxonomy.categories),
+                             "approved_decks": list(taxonomy.approved_decks)},
+            }, ensure_ascii=False))
+        elif not rows:
+            print("No flagged cards.")
+        else:
+            print(f"{len(rows)} flagged card(s):")
+            for r in rows:
+                q = Card(question=r.question, answer="").short_q()
+                where = f"{r.deck} \u00b7 {r.queue_label}"
+                if not r.in_markdown:
+                    where += " \u00b7 Anki-only"
+                print(f"  {r.card_id}  {q}  ({where})")
+    return 0
+
+
 def cmd_logs(args, config: Config) -> int:
     if args.path:
         if not config.log_file:
@@ -373,6 +416,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_config(args, config)
         if args.command == "decks":
             return cmd_decks(args, config)
+        if args.command == "review":
+            return cmd_review(args, config)
         if args.command == "logs":
             return cmd_logs(args, config)
         if args.command == "llm-ping":
