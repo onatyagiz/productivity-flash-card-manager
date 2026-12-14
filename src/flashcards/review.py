@@ -15,14 +15,6 @@ from .writeback import append_cards, delete_block, set_qa, write_file_atomic
 
 FLAG_QUERY = "-flag:0"
 
-FLAG_LABELS = {
-    1: "split",
-    2: "prereq",
-    3: "rewrite",
-}
-
-CLASSIFY_FLAGS = frozenset(FLAG_LABELS)
-
 
 class ReviewError(Exception):
     """User-fixable problem with a review request."""
@@ -44,16 +36,11 @@ class FlaggedCard:
     def queue_label(self) -> str:
         return QUEUE_LABELS.get(self.queue, "other")
 
-    @property
-    def flag_label(self) -> str:
-        return FLAG_LABELS.get(self.flag, "reserved")
-
     def to_dict(self) -> dict:
         return {
             "card_id": self.card_id,
             "note_id": self.note_id,
             "flag": self.flag,
-            "flag_label": self.flag_label,
             "question": self.question,
             "answer": self.answer,
             "deck": self.deck,
@@ -319,15 +306,6 @@ def accept_split(
     client.delete_notes([note_id])
     return SplitResult(note_id=note_id, in_markdown=in_markdown,
                        count=len(cards)), lines
-
-
-def classify_flag(client: AnkiClient, card_id: int, flag: int) -> None:
-    """Set the Anki flag to a triage class (1 split / 2 prereq / 3 rewrite)."""
-    if flag not in CLASSIFY_FLAGS:
-        raise ReviewError(
-            f"flag must be 1 (split), 2 (prereq), or 3 (rewrite); got {flag!r}."
-        )
-    client.set_card_flag(int(card_id), int(flag))
 
 
 def clear_flag(client: AnkiClient, card_id: int) -> None:

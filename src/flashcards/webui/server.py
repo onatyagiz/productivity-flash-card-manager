@@ -66,10 +66,8 @@ from flashcards.llm import (
 )
 from flashcards.review import (
     ReviewError,
-    FLAG_LABELS,
     accept_prereqs,
     accept_split,
-    classify_flag,
     clear_flag,
     fetch_flagged,
     propose_cards,
@@ -889,36 +887,6 @@ def create_server(
                         self._json_error(502, str(e))
                         return
                     self._send(200, {"model": spec, "reply": reply})
-                    return
-
-                if method == "POST" and path == "/api/review/classify":
-                    assert body is not None
-                    try:
-                        card_id = int(body.get("card_id"))
-                        flag = int(body.get("flag"))
-                    except (TypeError, ValueError):
-                        self._json_error(400, "card_id and flag are required.")
-                        return
-                    config = ctx.load()
-                    with ctx.run.lock:
-                        if ctx.run.busy:
-                            self._json_error(
-                                409, "A run job is busy — retry when it finishes.")
-                            return
-                    try:
-                        client = AnkiClient(config.anki_connect_url)
-                        classify_flag(client, card_id, flag)
-                    except ReviewError as e:
-                        self._json_error(400, str(e))
-                        return
-                    except AnkiConnectError as e:
-                        self._json_error(502, str(e))
-                        return
-                    self._send(200, {
-                        "card_id": card_id,
-                        "flag": flag,
-                        "flag_label": FLAG_LABELS[flag],
-                    })
                     return
 
                 if method == "GET" and path == "/api/logs":

@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import pytest
 
+import flashcards.review as review_module
 from flashcards.parser import parse_file, parse_lines
 from flashcards.review import (
     FLAG_QUERY,
     ReviewError,
     accept_prereqs,
     accept_split,
-    classify_flag,
     clear_flag,
     fetch_flagged,
     list_flagged,
@@ -48,14 +48,16 @@ def test_list_joins_markdown_and_marks_orphans(valid_md):
     matched = by_id[1]
     assert matched.in_markdown is True
     assert matched.flag == 3
-    assert matched.flag_label == "rewrite"
+    assert "flag_label" not in matched.to_dict()
+    assert matched.to_dict()["flag"] == 3
     assert matched.queue_label == "review"
     assert matched.question == "What is a branch?"
     assert matched.answer == "An independent line of work in git."
 
     orphan = by_id[2]
     assert orphan.in_markdown is False
-    assert orphan.flag_label == "split"
+    assert "flag_label" not in orphan.to_dict()
+    assert orphan.to_dict()["flag"] == 1
     assert orphan.answer == "no markdown"
 
     # Drafts inherit Category from the Markdown block; orphans have none.
@@ -65,13 +67,15 @@ def test_list_joins_markdown_and_marks_orphans(valid_md):
 
     md_preferred = by_id[3]
     assert md_preferred.in_markdown is True
-    assert md_preferred.flag_label == "prereq"
+    assert "flag_label" not in md_preferred.to_dict()
+    assert md_preferred.to_dict()["flag"] == 2
     assert "formal request" in md_preferred.answer
     assert md_preferred.answer != "stale anki back"
 
     reserved = by_id[5]
     assert reserved.flag == 4
-    assert reserved.flag_label == "reserved"
+    assert "flag_label" not in reserved.to_dict()
+    assert reserved.to_dict()["flag"] == 4
     assert reserved.in_markdown is False
 
 
@@ -186,13 +190,9 @@ def test_clear_flag_only_touches_the_flag():
     assert client.flag_updates == [(1, 0)]
 
 
-def test_classify_flag_sets_triage_color():
-    client = FakeAnkiClient(cards=_flagged_cards())
-    classify_flag(client, 2, 3)
-    assert client.cards_info([2])[0]["flags"] == 3
-    assert client.field_updates == []
-    with pytest.raises(ReviewError, match="flag must be"):
-        classify_flag(client, 2, 4)
+def test_review_module_defines_no_flag_class():
+    for name in ("classify_flag", "FLAG_LABELS", "CLASSIFY_FLAGS"):
+        assert not hasattr(review_module, name)
 
 
 # ---------------------------------------------------- propose_rewrite (LLM)

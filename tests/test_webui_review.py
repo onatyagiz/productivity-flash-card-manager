@@ -119,13 +119,14 @@ def test_get_flags_joins_markdown_and_orphans(rev):
     matched = by_id[1]
     assert matched["in_markdown"] is True
     assert matched["flag"] == 3
-    assert matched["flag_label"] == "rewrite"
+    assert "flag_label" not in matched
     assert matched["queue_label"] == "review"
     assert matched["question"] == "What is a branch?"
     assert matched["category"] == "Git"
     orphan = by_id[2]
     assert orphan["in_markdown"] is False
-    assert orphan["flag_label"] == "split"
+    assert "flag_label" not in orphan
+    assert orphan["flag"] == 1
     assert orphan["answer"] == "no markdown"
     assert orphan["category"] == ""
 
@@ -188,29 +189,15 @@ def test_clear_flag_does_not_rewrite(rev):
     assert rev.client.field_updates == []
 
 
-def test_classify_sets_anki_flag_only(rev):
-    before = rev.source.read_text(encoding="utf-8")
-    status, payload = _request(rev.base, "POST", "/api/review/classify", {
-        "card_id": 2,
-        "flag": 3,
-    })
-    assert status == 200
-    assert payload["flag"] == 3
-    assert payload["flag_label"] == "rewrite"
-    assert rev.client.cards_info([2])[0]["flags"] == 3
-    assert rev.source.read_text(encoding="utf-8") == before
+def test_classify_path_is_unknown_api_path(rev):
+    before = rev.source.read_bytes()
+    for body in ({"card_id": 2, "flag": 3}, {"card_id": 1, "flag": 4}):
+        status, payload = _request(rev.base, "POST", "/api/review/classify", body)
+        assert status == 404
+        assert payload == {"error": "Unknown API path: /api/review/classify"}
+    assert rev.client.flag_updates == []
+    assert rev.source.read_bytes() == before
     assert rev.commits == []
-    assert rev.client.field_updates == []
-
-
-def test_classify_rejects_reserved_flag(rev):
-    status, payload = _request(rev.base, "POST", "/api/review/classify", {
-        "card_id": 1,
-        "flag": 4,
-    })
-    assert status == 400
-    assert "flag must be" in payload["error"]
-    assert rev.client.cards_info([1])[0]["flags"] == 3
 
 
 def test_rewrite_requires_fields(rev):
