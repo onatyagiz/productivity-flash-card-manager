@@ -753,7 +753,11 @@ def create_server(
                     except (TypeError, ValueError):
                         self._json_error(400, "card_id is required.")
                         return
+                    old_front = str(body.get("old_front") or "")
                     drafts = body.get("cards") or []
+                    if not old_front:
+                        self._json_error(400, "old_front is required.")
+                        return
                     config = ctx.load()
                     with ctx.run.lock:
                         if ctx.run.busy:
@@ -763,16 +767,18 @@ def create_server(
                     try:
                         pull_if_repo(_personal_dir(config))
                         source = resolve_source(None, config)
-                        _, _, lines = parse_file(source)
+                        cards, _, lines = parse_file(source)
                         client = AnkiClient(config.anki_connect_url)
-                        count, _ = accept_prereqs(
-                            lines, client, source,
-                            card_id=card_id, cards=drafts,
-                            added=date.today().isoformat(),
+                        taxonomy = load_taxonomy(config.taxonomy_file)
+                        result, _ = accept_prereqs(
+                            cards, lines, client, source,
+                            card_id=card_id, old_front=old_front,
+                            cards=drafts, added=date.today().isoformat(),
+                            categories=taxonomy.categories,
                         )
                         commit_and_push_if_repo(
                             _personal_dir(config),
-                            f"flashcards review: {count} prereq card(s)",
+                            f"flashcards review: {result.count} prereq card(s)",
                         )
                     except (ReviewError, ValueError, ConfigError,
                             SettingsError) as e:
@@ -784,8 +790,11 @@ def create_server(
                     except PersonalRepoError as e:
                         self._json_error(409, str(e))
                         return
-                    self._send(200, {"added": count, "cleared": True,
-                                     "card_id": card_id})
+                    self._send(200, {
+                        "added": result.count,
+                        "note_id": result.note_id,
+                        "in_markdown": result.in_markdown,
+                    })
                     return
 
                 if method == "POST" and path == "/api/review/accept-split":

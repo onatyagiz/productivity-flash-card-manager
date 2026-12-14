@@ -478,31 +478,94 @@ def test_propose_rejects_an_unknown_kind(rev, fake_llm):
     assert fake_llm.instances == []
 
 
-def test_accept_prereqs_appends_clears_flag_and_commits(rev):
-    status, payload = _request(rev.base, "POST", "/api/review/accept-prereqs", {
-        "card_id": 1,
-        "cards": DRAFTS,
-    })
-    assert status == 200
-    assert payload["added"] == 2
-    text = rev.source.read_text(encoding="utf-8")
-    assert "What is a scheduler?" in text
-    assert "What is a branch?" in text, "original card stays"
-    assert rev.client.cards_info([1])[0]["flags"] == 0
-    assert len(rev.commits) == 1
-    assert "prereq" in rev.commits[0][1]
+PREREQ_BODY_DRAFTS = [
+    {"question": "What is a scheduler?", "answer": "It decides review times.",
+     "category": "DevOps", "deck": "Software Engineering"},
+    {"question": "What is retention?", "answer": "How much you remember.",
+     "category": "", "deck": "Psychology"},
+]
 
 
-def test_accept_prereqs_rejects_incomplete_drafts(rev):
+@pytest.mark.parametrize("card_id,old_front,note_id,in_markdown", [
+    (1, "What is a branch?", 101, True),
+    (2, "Anki-only orphan?", 102, False),
+])
+def test_accept_prereqs_replaces_the_card_and_commits(
+        rev, monkeypatch, card_id, old_front, note_id, in_markdown):
+    pulls = []
+    monkeypatch.setattr(webui_server, "pull_if_repo", lambda d: pulls.append(d))
     before = rev.source.read_text(encoding="utf-8")
     status, payload = _request(rev.base, "POST", "/api/review/accept-prereqs", {
-        "card_id": 1,
-        "cards": [{"question": "q", "answer": "a",
-                   "category": "", "deck": "Software Engineering"}],
+        "card_id": card_id, "old_front": old_front,
+        "cards": PREREQ_BODY_DRAFTS,
+    })
+    assert status == 200
+    assert payload == {"added": 2, "note_id": note_id,
+                       "in_markdown": in_markdown}
+    assert len(pulls) == 1
+    text = rev.source.read_text(encoding="utf-8")
+    if in_markdown:
+        assert "What is a branch?" not in text
+        assert "**Q:** What is Docker?" in text
+        new_part = text[text.index("**Q:** What is a scheduler?"):]
+        assert new_part.count("* **Category:** Git\n") == 2
+    else:
+        assert text.startswith(before)
+        new_part = text[len(before):]
+        assert new_part.count("* **Category:**\n") == 2
+    assert new_part.count("**Q:**") == 2
+    assert rev.client.note_deletions == [[note_id]]
+    assert rev.client.flag_updates == []
+    assert [m for _, m in rev.commits] == [
+        "flashcards review: 2 prereq card(s)"]
+
+
+@pytest.mark.parametrize("missing", ["missing", "empty"])
+def test_accept_prereqs_without_old_front_is_refused_by_r8(
+        rev, monkeypatch, missing):
+    pulls = []
+    monkeypatch.setattr(webui_server, "pull_if_repo", lambda d: pulls.append(d))
+    before = rev.source.read_bytes()
+    body = {"card_id": 1, "cards": PREREQ_BODY_DRAFTS}
+    if missing == "empty":
+        body["old_front"] = ""
+    status, payload = _request(rev.base, "POST",
+                               "/api/review/accept-prereqs", body)
+    assert status == 400
+    assert payload == {"error": "old_front is required."}
+    assert pulls == []
+    assert rev.source.read_bytes() == before
+    assert rev.client.note_deletions == []
+    assert rev.commits == []
+
+
+def test_second_accept_prereqs_is_refused_by_r5_with_nothing_written(rev):
+    body = {"card_id": 1, "old_front": "What is a branch?",
+            "cards": PREREQ_BODY_DRAFTS}
+    status, _ = _request(rev.base, "POST", "/api/review/accept-prereqs", body)
+    assert status == 200
+    after_first = rev.source.read_bytes()
+    status, payload = _request(rev.base, "POST",
+                               "/api/review/accept-prereqs", body)
+    assert status == 400
+    assert payload == {"error": (
+        "No Anki note with Front 'What is a branch?' "
+        "— resolve before rewriting.")}
+    assert rev.source.read_bytes() == after_first
+    assert len(rev.commits) == 1
+    assert rev.client.note_deletions == [[101]]
+
+
+def test_accept_prereqs_refuses_a_draft_without_deck_with_nothing_written(rev):
+    before = rev.source.read_bytes()
+    status, payload = _request(rev.base, "POST", "/api/review/accept-prereqs", {
+        "card_id": 1, "old_front": "What is a branch?",
+        "cards": [{"question": "q", "answer": "a", "category": "Git"}],
     })
     assert status == 400
-    assert "category" in payload["error"]
-    assert rev.source.read_text(encoding="utf-8") == before
+    assert payload == {"error": "A draft card is missing its deck."}
+    assert rev.source.read_bytes() == before
+    assert rev.client.note_deletions == []
     assert rev.commits == []
 
 
@@ -588,7 +651,7 @@ def test_accept_endpoints_respect_the_busy_lock(rev, monkeypatch):
                 break
             time.sleep(0.01)
         status, _ = _request(rev.base, "POST", "/api/review/accept-prereqs", {
-            "card_id": 1, "cards": DRAFTS,
+            "card_id": 1, "old_front": "What is a branch?", "cards": DRAFTS,
         })
         assert status == 409
         status, _ = _request(rev.base, "POST", "/api/review/accept-split", {

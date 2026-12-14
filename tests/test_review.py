@@ -458,49 +458,104 @@ DRAFTS = [
 ]
 
 
-def test_accept_prereqs_appends_pending_blocks_and_clears_the_flag(valid_md):
-    _, _, lines = parse_file(valid_md)
-    client = FakeAnkiClient(cards=_flagged_cards())
+PREREQ_DRAFTS = [
+    {"question": "What is a scheduler?", "answer": "It decides review times.",
+     "category": "DevOps", "deck": "Software Engineering"},
+    {"question": "What is retention?", "answer": "How much you remember.",
+     "category": "", "deck": "Psychology"},
+]
 
-    count, new_lines = accept_prereqs(
-        lines, client, valid_md,
-        card_id=3, cards=DRAFTS, added="2026-08-22",
+
+def test_accept_prereqs_replaces_the_block_and_deletes_the_note_last(valid_md):
+    md_cards, _, lines = parse_file(valid_md)
+    client = RecordingClient(cards=_flagged_cards(), path=valid_md)
+
+    result, new_lines = accept_prereqs(
+        md_cards, lines, client, valid_md,
+        card_id=1, old_front="What is a branch?",
+        cards=PREREQ_DRAFTS, added="2026-08-22", categories=["Git"],
     )
 
-    assert count == 2
-    on_disk = valid_md.read_text(encoding="utf-8")
-    assert "What is a scheduler?" in on_disk
-    assert "* **Added:** 2026-08-22" in on_disk
-    cards2, issues = parse_lines(new_lines)
+    assert (result.count, result.note_id, result.in_markdown) == (2, 101, True)
+    text = valid_md.read_text(encoding="utf-8")
+    assert "What is a branch?" not in text
+    for block in VALID_MD.split("\n\n"):
+        if "What is a branch?" not in block:
+            assert block.strip() in text
+    assert text.rstrip("\n").endswith(
+        "**Q:** What is a scheduler?\n"
+        "**A:** It decides review times.\n"
+        "* **Category:** Git\n"
+        "* **Deck:** Software Engineering\n"
+        "* **Added:** 2026-08-22\n"
+        "* **Imported:**\n"
+        "\n"
+        "**Q:** What is retention?\n"
+        "**A:** How much you remember.\n"
+        "* **Category:** Git\n"
+        "* **Deck:** Psychology\n"
+        "* **Added:** 2026-08-22\n"
+        "* **Imported:**"
+    )
+    _, issues = parse_lines(new_lines)
     assert issues == []
-    assert client.flag_updates == [(3, 0)]
-    # Originals stay: nothing was deleted or field-updated.
-    assert client.field_updates == []
-    assert getattr(client, "note_deletions", []) == []
-
-
-def test_accept_prereqs_rejects_incomplete_drafts(valid_md):
-    _, _, lines = parse_file(valid_md)
-    client = FakeAnkiClient(cards=_flagged_cards())
-    before = valid_md.read_text(encoding="utf-8")
-
-    with pytest.raises(ReviewError, match="category"):
-        accept_prereqs(
-            lines, client, valid_md, card_id=3,
-            cards=[{"question": "q", "answer": "a",
-                    "category": "", "deck": "D"}],
-            added="2026-08-22",
-        )
-    assert valid_md.read_text(encoding="utf-8") == before
+    assert client.events == ["findDuplicate", "deleteNotes"]
+    assert "What is a scheduler?" in client.text_at_delete
+    assert "What is retention?" in client.text_at_delete
     assert client.flag_updates == []
+    assert client.field_updates == []
+    assert client.note_deletions == [[101]]
 
 
-def test_accept_prereqs_requires_at_least_one_card(valid_md):
-    _, _, lines = parse_file(valid_md)
+@pytest.mark.parametrize("cards,message", [
+    ([], "Need at least one card to accept."),
+    ([{"question": "  ", "answer": "a", "deck": "D"}],
+     "A draft card is missing its question."),
+    ([{"question": "q", "answer": "", "deck": "D"}],
+     "A draft card is missing its answer."),
+    ([{"question": "q", "answer": "a"}],
+     "A draft card is missing its deck."),
+])
+def test_accept_prereqs_checks_only_question_answer_and_deck(
+        valid_md, cards, message):
+    md_cards, _, lines = parse_file(valid_md)
+    before = valid_md.read_bytes()
+    client = FakeAnkiClient(cards=_flagged_cards(), unreachable=True)
+    with pytest.raises(ReviewError) as exc:
+        accept_prereqs(
+            md_cards, lines, client, valid_md,
+            card_id=1, old_front="What is a branch?",
+            cards=cards, added="2026-08-22",
+        )
+    assert str(exc.value) == message
+    assert valid_md.read_bytes() == before
+
+
+@pytest.mark.parametrize("keeps_question", [True, False])
+def test_second_accept_prereqs_is_refused_by_r5(valid_md, keeps_question):
+    md_cards, _, lines = parse_file(valid_md)
     client = FakeAnkiClient(cards=_flagged_cards())
-    with pytest.raises(ReviewError, match="at least one"):
-        accept_prereqs(lines, client, valid_md,
-                       card_id=3, cards=[], added="2026-08-22")
+    drafts = [dict(d) for d in PREREQ_DRAFTS]
+    if keeps_question:
+        drafts[0]["question"] = "What is a branch?"
+    accept_prereqs(
+        md_cards, lines, client, valid_md, card_id=1,
+        old_front="What is a branch?", cards=drafts, added="2026-08-22",
+        categories=["Git"],
+    )
+    after_first = valid_md.read_bytes()
+    md_cards, _, lines = parse_file(valid_md)
+    with pytest.raises(ReviewError) as exc:
+        accept_prereqs(
+            md_cards, lines, client, valid_md, card_id=1,
+            old_front="What is a branch?", cards=drafts, added="2026-08-22",
+            categories=["Git"],
+        )
+    assert str(exc.value) == (
+        "No Anki note with Front 'What is a branch?' "
+        "— resolve before rewriting.")
+    assert valid_md.read_bytes() == after_first
+    assert client.note_deletions == [[101]]
 
 
 # -------------------------------------------------------------- accept_split

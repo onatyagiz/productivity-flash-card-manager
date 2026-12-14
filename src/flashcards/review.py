@@ -273,33 +273,27 @@ def propose_cards(llm, *, kind: str, question: str, answer: str,
     return cards
 
 
-def _validate_drafts(cards: list[dict]) -> None:
-    if not cards:
-        raise ReviewError("Need at least one card to accept.")
-    for card in cards:
-        for key in ("question", "answer", "category", "deck"):
-            if not str(card.get(key) or "").strip():
-                raise ReviewError(f"A draft card is missing its {key}.")
-
-
 def accept_prereqs(
+    md_cards: list[Card],
     lines: list[str],
     client: AnkiClient,
     path: Path,
     *,
     card_id: int,
+    old_front: str,
     cards: list[dict],
     added: str,
-) -> tuple[int, list[str]]:
-    """Append draft cards as pending blocks and clear the original's flag.
+    categories=(),
+) -> tuple["SplitResult", list[str]]:
+    """Replace the original card with the prerequisite drafts (R9).
 
-    The original card stays; the normal sync imports the new blocks later.
+    The same replace as Accept split: the original block out and the drafts
+    in with its Category, one atomic write, the Anki note deleted last.
     """
-    _validate_drafts(cards)
-    lines = append_cards(lines, cards, added=added)
-    write_file_atomic(path, lines)
-    client.set_card_flag(int(card_id), 0)
-    return len(cards), lines
+    return replace_card(
+        md_cards, lines, client, path, old_front=old_front, cards=cards,
+        added=added, categories=categories,
+    )
 
 
 @dataclass
