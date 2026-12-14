@@ -12,11 +12,11 @@ The project was converted to the template on 2026-12-06 from a codebase that was
 ## Acceptance criteria
 1. The test command in `CLAUDE.md`, Stack (`.venv/bin/python -m pytest`), exits 0 on main, every collected test passing; checked by running it. The baseline count is in `docs/qa.md`, How work is checked.
 2. `python3 .claude/skills/features/index.py --check` exits 0: every feature file is well formed, and the Features block of `docs/tasks.md` and `docs/graph.md` are current; checked by running it.
-3. The pre-commit hook is active: the repository's git config names `.githooks` as its hooks directory, so every commit runs `.githooks/pre-commit` (`docs/qa.md`, Gates); checked by `git config core.hooksPath`.
+3. The pre-commit hook is active: git resolves the repository's hooks directory to `.githooks`, so every commit runs `.githooks/pre-commit` (`docs/qa.md`, Gates); checked by `git rev-parse --git-path hooks`, since the guard hook refuses any `git config` command naming `core.hooksPath` (`docs/qa.md`, Command checks).
 
 ## Tasks
 | ID | Task | Role | Depends on | Status | Done when | Test | Spec |
 |---|---|---|---|---|---|---|---|
 | F-001-T1 | Run the whole suite on main | Testing | | not started | `.venv/bin/python -m pytest` exits 0 on main | the whole suite | qa.md, Gates |
 | F-001-T2 | Features index current | Testing | | not started | `python3 .claude/skills/features/index.py --check` exits 0 on main: every feature file is well formed, and the Features block of `docs/tasks.md` and `docs/graph.md` are current | `python3 .claude/skills/features/index.py --check` | qa.md, Gates |
-| F-001-T3 | Pre-commit hook active | Testing | | not started | `git config core.hooksPath` prints `.githooks` in the repository, and `.githooks/pre-commit` exists and is executable | `git config core.hooksPath`, then `test -x .githooks/pre-commit` | qa.md, Gates |
+| F-001-T3 | Pre-commit hook active | Testing | | not started | `git rev-parse --git-path hooks` prints `.githooks` in the repository, and `test -x .githooks/pre-commit` exits 0 | `git rev-parse --git-path hooks`, then `test -x .githooks/pre-commit` | qa.md, Gates |

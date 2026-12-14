@@ -20,7 +20,7 @@ Stages are set in `docs/tasks.md`, Stages, and each feature's gate in its featur
 
 - The test command passes.
 - The pre-commit hook (`.githooks/pre-commit`) passes: it validates the feature files and the generated index, then runs the test command read from `CLAUDE.md`, Stack. It is never bypassed.
-- The guard hook refuses commits on `main`, `--no-verify`, and any change to `core.hooksPath`.
+- The guard hook (`.claude/hooks/guard-bash.sh`) refuses commits on `main`, `--no-verify` on commit, push and merge, and every `git config` or `git -c` command that names `core.hooksPath`, reads included. The hooks path is therefore checked with `git rev-parse --git-path hooks` (F-001-T3).
 - The implementer's own hook refuses edits under `docs/`.
 
 ## Sample data
@@ -98,17 +98,17 @@ Every case in `docs/product.md`, Cases. Tests are named `file::test`; a file alo
 | R1 | `test_review.py::test_list_joins_markdown_and_marks_orphans`, `test_review.py::test_fetch_flagged_uses_any_flag_query`, `test_webui_review.py::test_get_flags_joins_markdown_and_orphans`, `test_webui_static.py` (F-008-F1) | Joined rows; orphans marked; no class in the payload and no filter on the page |
 | R2 | `test_webui_review.py::test_get_flags_unreachable_anki_is_502`, `test_webui_static.py::test_review_anki_down_offers_start_anki` | 502; panel swap |
 | R3 | Removed 2026-12-14. F-008-B1's tests, which replace the three classify tests | The former classify path is an unknown API path (U9); nothing in `review.py` or the page sets a class |
-| R4 | F-008-B6's tests in `test_review.py` and `test_webui_review.py`, which replace the former in-place tests; `test_webui_static.py` (F-008-F3) | One atomic write: block removed, new card appended; delete last; commit; an empty field refused with nothing written, Anki-only included (C2); confirm present; an Anki-only card's Category asked |
+| R4 | F-008-B6's tests in `test_review.py` and `test_webui_review.py`, which replace the former in-place tests; `test_webui_static.py` (F-008-F3) | One atomic write: block removed, new card appended; delete last; commit; an empty field refused with nothing written, Anki-only included (C2); no confirm; an Anki-only card's Category from its tag, or empty |
 | R5 | `test_review.py::test_rewrite_resolves_note_by_old_front_before_mutating`, `::test_rewrite_errors_when_old_front_missing`, `::test_rewrite_errors_when_old_front_is_ambiguous`, `::test_accept_split_resolves_the_note_before_writing`, `test_webui_review.py::test_accept_split_missing_front_is_400_and_touches_nothing` | Refused, nothing written |
 | R6 | `test_review.py::test_clear_flag_only_touches_the_flag`, `test_webui_review.py::test_clear_flag_does_not_rewrite` | Flag 0 only |
 | R7 | `test_webui_review.py::test_rewrite_while_run_job_busy_is_409`, `test_webui_review.py::test_accept_endpoints_respect_the_busy_lock` | 409 |
 | R8 | `test_webui_review.py::test_rewrite_requires_fields` | 400 |
-| R9 | F-008-B7's tests in `test_review.py` and `test_webui_review.py`, `test_writeback.py::test_append_cards_*`, `test_webui_static.py` (F-008-F3) | Original block removed, drafts appended, note deleted last; incomplete refused; a second Accept refused by R5, nothing written (C11); confirm and the no-kept-question hint present |
-| R10 | `test_review.py::test_accept_split_*`, `test_webui_review.py::test_accept_split_*`, `test_webui_static.py::test_split_accept_asks_for_confirmation`, `test_writeback.py::test_delete_block_*` | One write; delete last; confirm present |
+| R9 | F-008-B7's tests in `test_review.py` and `test_webui_review.py`, `test_writeback.py::test_append_cards_*`, `test_webui_static.py` (F-008-F3) | Original block removed, drafts appended, note deleted last; incomplete refused; a second Accept refused by R5, nothing written (C11); no confirm; the no-kept-question hint present; every draft keeps the original's Category, with no input for it |
+| R10 | `test_review.py::test_accept_split_*`, `test_webui_review.py::test_accept_split_*`, `test_webui_static.py` (F-008-F3, which reworks `test_split_accept_asks_for_confirmation`), `test_writeback.py::test_delete_block_*` | One write; delete last; no confirm |
 | V1 | `test_review_skill.py` (F-008-F2); the session by hand, in F-008's gate | The description lists the trigger phrases and the skill states it runs only on the person's own request; every command it gives is a `flashcards review` command; it names no AnkiConnect address or action |
 | V2 | `test_cli_review.py` (list, F-008-B2) | The JSON object as V2 gives it; the text copy; nothing written, no pull; S9 exits 1 |
 | V3 | `test_review_skill.py` (the four choice names); by hand, in F-008's gate | One card at a time; Skip writes nothing |
-| V4 | `test_review_skill.py` (the L1 rules and the OK); by hand, in F-008's gate | Drafts shown in full; nothing applied without the person's OK |
+| V4 | `test_review_skill.py` (the L1 rules, the OK and the Category rule); by hand, in F-008's gate | Drafts shown in full; nothing applied without the person's OK |
 | V5 | `test_cli_review.py` (replace, F-008-B3) | One atomic write; delete last; commit; one draft accepted; an Anki-only card's drafts appended and its note deleted |
 | V6 | `test_cli_review.py` (replace, F-008-B3), `test_review_skill.py` (the V6 rule line); by hand, in F-008's gate | As V5: drafts appended, the original block removed, the note deleted last; the deletion said before the OK |
 | V7 | `test_cli_review.py` (clear-flag, F-008-B4) | Flag 0 only; no pull, no commit |
@@ -155,6 +155,9 @@ Rows proved by a command rather than a test, with the command the evaluator runs
 
 | Row | Command | Holds when |
 |---|---|---|
+| F-001-T1 | `.venv/bin/python -m pytest`, the test command of `CLAUDE.md`, Stack, on main | It exits 0 |
+| F-001-T2 | `python3 .claude/skills/features/index.py --check` on main | It exits 0 |
+| F-001-T3 | `git rev-parse --git-path hooks`, then `test -x .githooks/pre-commit` | The first prints `.githooks`; the second exits 0 |
 | F-005-T1 | `.venv/bin/python -m pytest --collect-only -q`, then a search of `README.md` for a test count | `README.md` states no count that differs from the collected count |
 | F-005-R1 | `git grep -n -e <name>` for the name of each file the 2026-12-06 deleting commit removed from `docs/`, outside `CLAUDE.md` and `.claude/` | Nothing is found |
 | F-008-R1 | `test -L ~/.claude/skills/flashcard-review-flagged && realpath ~/.claude/skills/flashcard-review-flagged` | It exits 0 and prints the repository's `skills/flashcard-review-flagged` |

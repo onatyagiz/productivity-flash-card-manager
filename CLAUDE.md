@@ -94,7 +94,7 @@ Build only this:
 - Review flagged cards in a Claude Code session the person starts, with /flashcard-review-flagged or by asking for it in their own words, never on Claude's initiative: one card at a time, an OK before each write, every read and write through the flashcards review subcommands, a changed card replaced by new cards and the original deleted from Anki; any Anki flag means only "review this card"
 - Git integration for the personal notes repo: pull before sync, commit and push after writes
 - macOS helpers: start Anki and wait for AnkiConnect, Desktop app that opens the UI
-- Open work the product covers (docs/development-plan.md): chat capture from claude.ai (item 1), a second cloud source file on Google Drive (item 4), cards from Gemini, Perplexity, Comet (item 5)
+- Open work the product covers (feature files under docs/features/): chat capture from claude.ai (F-004, plan item 1), a second cloud source file on Google Drive (F-002, plan item 4), cards from Gemini, Perplexity, Comet and the paste inbox (F-003 and F-006, plan item 5)
 
 Not built, deliberately:
 

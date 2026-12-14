@@ -32,7 +32,7 @@ Nothing is modal except the browser's confirm dialog. The one dismiss pattern is
 - **Banner.** The status banner under the tabs: a title and a monospace detail, styled neutral, ok, warn or err. Every action's result and every server error lands here, with the server's message as the detail.
 - **Inline hint.** A hint line under the control that caused it, for results that belong to one control: Propose, Test connection, key status, the suggestion box, the migrate summary and warnings.
 - **Panel swap.** A panel that needs Anki replaces its form with the error message and a Start Anki button when AnkiConnect does not answer.
-- **Confirm.** The browser's confirm dialog before anything destructive or irreversible, and before a run with unsaved config.
+- **Confirm.** The browser's confirm dialog before removing or rejecting a deck or category, and before a run with unsaved config. The replaces on the Review tab, though irreversible, ask none (decided 2026-12-14, `docs/product.md`, Review of flagged cards).
 - **Disabled control.** A control that cannot act yet is disabled rather than refused afterwards: Save while clean, Preview while the decks are equal or empty, Accept while a draft is incomplete, the run buttons while a job runs.
 - **Run output.** What a run job logs, shown as the banner's detail and kept in the log file for the Logs tab. CLI runs print the same lines to stderr.
 
@@ -60,7 +60,7 @@ Case IDs and copy are in `docs/product.md`, Cases.
 | R1 | Screen 4 list, tab badge | – |
 | R2 | Screen 4 | Panel swap |
 | R3 | Removed 2026-12-14; nothing on the page reaches it | – |
-| R4–R7, R9, R10 | Screen 4, after the action | Banner; R4, R9 and R10 confirm first; R9 and R10 Accept is a disabled control until drafts are complete, and R4 Save rewrite for an Anki-only card until its Category is given |
+| R4–R7, R9, R10 | Screen 4, after the action | Banner, with no confirm before the delete; R9 and R10 Accept is a disabled control until every draft has Q, A and Deck |
 | R9, no draft keeps the question | Screen 4, drafts panel | Inline hint |
 | R4 orphan | Screen 4, under the editor | Inline hint |
 | R8 | Not reachable from the page | – |
@@ -116,8 +116,8 @@ Screens are named by their number in `docs/design.md`, Screen inventory.
 ### Review a flagged card
 1. Screen 4. Select a row; the list has no filter. The editor loads its Q and A, clears the guidance, closes any drafts.
 2. Propose rewrite, Propose prereqs and Propose split are offered on every flagged card, whatever its flag (decided 2026-12-14, `docs/product.md`, Review of flagged cards). While a proposal is pending the three are disabled, and the one pressed reads `Proposing…` (L1).
-3. Rewrite path: Propose rewrite fills the editor (L1); edit; for an Anki-only card, name its Category; confirm and Save rewrite, which replaces the card (R4).
-4. Prereq and split paths: Propose prereqs or Propose split opens the drafts panel of that kind (L2), replacing any drafts already open; edit, add or remove drafts; confirm and Accept (R9, R10). The prerequisite panel says when no draft keeps the original's question (R9).
+3. Rewrite path: Propose rewrite fills the editor (L1); edit; Save rewrite, which replaces the card with no confirm (R4).
+4. Prereq and split paths: Propose prereqs or Propose split opens the drafts panel of that kind (L2), replacing any drafts already open; edit a draft's Q, A and Deck, add or remove drafts, with no Category input since every draft keeps the original's; Accept, with no confirm (R9, R10). The prerequisite panel says when no draft keeps the original's question (R9).
 5. Clear flag (R6) at any point.
 6. After a save, accept or clear, the editor closes and the list is fetched again.
 
@@ -142,7 +142,7 @@ No camera, notifications, sign-in or store purpose strings: the tool is not dist
 
 ## Tests
 
-- `tests/test_webui_static.py` reads `index.html`, `app.js` and `app.css` as text and asserts structure and wiring: every tab targets a panel and only the selected one starts visible; `hidden` outranks the layout classes; every run button names a command the server accepts; the Move cards, Review, drafts and key elements exist and start in the right state; `app.js` calls each endpoint; the rewrite, prerequisite and split accepts ask for confirmation; key inputs are password fields.
+- `tests/test_webui_static.py` reads `index.html`, `app.js` and `app.css` as text and asserts structure and wiring: every tab targets a panel and only the selected one starts visible; `hidden` outranks the layout classes; every run button names a command the server accepts; the Move cards, Review, drafts and key elements exist and start in the right state; `app.js` calls each endpoint; no Review action asks for confirmation; the drafts panel has no Category input; key inputs are password fields.
 - The server behind each screen is asserted over HTTP in `tests/test_webui_api.py`, `tests/test_webui_migrate.py` and `tests/test_webui_review.py` (`docs/backend.md`, Tests).
 - No JavaScript runs in the suite: there is no browser and no JS test runner. What `app.js` renders, the banners and the copy it builds are checked by hand (the rows marked "by hand" in `docs/qa.md`, The cases as a checklist).
 - A screen change starts with its static assertions, written from its design and its cases before the markup or script changes. Copy is asserted as written in `docs/product.md` wherever a test touches it.
