@@ -17,6 +17,6 @@ The project was converted to the template on 2026-12-06 from a codebase that was
 ## Tasks
 | ID | Task | Role | Depends on | Status | Done when | Test | Spec |
 |---|---|---|---|---|---|---|---|
-| F-001-T1 | Run the whole suite on main | Testing | | not started | `.venv/bin/python -m pytest` exits 0 on main | the whole suite | qa.md, Gates |
-| F-001-T2 | Features index current | Testing | | not started | `python3 .claude/skills/features/index.py --check` exits 0 on main: every feature file is well formed, and the Features block of `docs/tasks.md` and `docs/graph.md` are current | `python3 .claude/skills/features/index.py --check` | qa.md, Gates |
-| F-001-T3 | Pre-commit hook active | Testing | | not started | `git rev-parse --git-path hooks` prints `.githooks` in the repository, and `test -x .githooks/pre-commit` exits 0 | `git rev-parse --git-path hooks`, then `test -x .githooks/pre-commit` | qa.md, Gates |
+| F-001-T1 | Run the whole suite on main | Testing | | done | `.venv/bin/python -m pytest` exits 0 on main | the whole suite | qa.md, Gates |
+| F-001-T2 | Features index current | Testing | | done | `python3 .claude/skills/features/index.py --check` exits 0 on main: every feature file is well formed, and the Features block of `docs/tasks.md` and `docs/graph.md` are current | `python3 .claude/skills/features/index.py --check` | qa.md, Gates |
+| F-001-T3 | Pre-commit hook active | Testing | | done | `git rev-parse --git-path hooks` prints `.githooks` in the repository, and `test -x .githooks/pre-commit` exits 0 | `git rev-parse --git-path hooks`, then `test -x .githooks/pre-commit` | qa.md, Gates |
