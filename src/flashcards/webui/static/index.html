@@ -227,21 +227,7 @@
         <h2>Flagged cards <span class="tab__count" id="review-count">0</span></h2>
       </div>
       <div class="stack" id="review-form">
-        <div class="filterbar" id="review-filters">
-          <div class="segmented" role="group" aria-label="Filter flagged cards">
-            <button class="segmented__btn" data-review-filter="" aria-pressed="true" type="button">All</button>
-            <button class="segmented__btn" data-review-filter="1" aria-pressed="false" type="button">Split</button>
-            <button class="segmented__btn" data-review-filter="2" aria-pressed="false" type="button">Prereq</button>
-            <button class="segmented__btn" data-review-filter="3" aria-pressed="false" type="button">Rewrite</button>
-            <button class="segmented__btn" data-review-filter="unclass" aria-pressed="false" type="button">Unclass.</button>
-          </div>
-        </div>
         <ul class="review-list" id="review-list"></ul>
-        <div class="segmented" id="review-classify" role="group" aria-label="Classify flagged card">
-          <button class="segmented__btn" id="btn-review-split" data-review-flag="1" aria-pressed="false" type="button" disabled>Split</button>
-          <button class="segmented__btn" id="btn-review-prereq" data-review-flag="2" aria-pressed="false" type="button" disabled>Prereq</button>
-          <button class="segmented__btn" id="btn-review-rewrite" data-review-flag="3" aria-pressed="false" type="button" disabled>Rewrite</button>
-        </div>
         <div class="stack" id="review-editor" hidden>
           <div class="field">
             <label class="field__label" for="review-q">Q</label>
@@ -258,7 +244,9 @@
           </div>
           <div class="row">
             <select class="select" id="review-model" aria-label="LLM model"></select>
-            <button class="btn" id="btn-review-propose" type="button">Propose rewrite</button>
+            <button class="btn" data-propose-kind="rewrite" type="button">Propose rewrite</button>
+            <button class="btn" data-propose-kind="prereq" type="button">Propose prereqs</button>
+            <button class="btn" data-propose-kind="split" type="button">Propose split</button>
           </div>
           <p class="field__hint" id="review-propose-hint" hidden></p>
           <div class="row">

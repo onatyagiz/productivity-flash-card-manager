@@ -188,12 +188,9 @@ def test_review_tab_and_panel_exist():
     assert 'id="review-q"' in INDEX
     assert 'id="review-a"' in INDEX
     assert 'id="review-list"' in INDEX
-    assert 'id="review-filters"' in INDEX
-    assert 'data-review-filter="unclass"' in INDEX
-    assert 'id="review-classify"' in INDEX
-    assert 'id="btn-review-split"' in INDEX
-    assert 'id="btn-review-prereq"' in INDEX
-    assert 'id="btn-review-rewrite"' in INDEX
+    for gone in ("review-filters", "data-review-filter", "review-classify",
+                 "btn-review-split", "btn-review-prereq", "btn-review-rewrite"):
+        assert gone not in INDEX
 
 
 def test_review_anki_down_offers_start_anki():
@@ -208,9 +205,9 @@ def test_app_js_calls_the_review_endpoints():
     assert "/api/review/flags" in JS
     assert "/api/review/rewrite" in JS
     assert "/api/review/clear-flag" in JS
-    assert "/api/review/classify" in JS
-    assert "reviewFilter" in JS
-    assert "data-review-filter" in INDEX
+    for gone in ("/api/review/classify", "reviewFilter", "None in this filter.",
+                 "reviewKindFor", "CLASSIFY_FLAGS", "card.flag_label ="):
+        assert gone not in JS
 
 
 def test_run_completion_refreshes_review_list():
@@ -224,7 +221,27 @@ def test_run_completion_refreshes_review_list():
 def test_review_editor_has_propose_elements():
     assert 'id="review-guidance"' in INDEX, "needs a guidance input"
     assert 'id="review-model"' in INDEX, "needs a model picker"
-    assert 'id="btn-review-propose"' in INDEX, "needs a Propose button"
+    editor = INDEX[INDEX.index('id="review-editor"'):INDEX.index('id="review-drafts"')]
+    assert 'id="btn-review-propose"' not in editor
+    for kind, label in (("rewrite", "Propose rewrite"), ("prereq", "Propose prereqs"),
+                        ("split", "Propose split")):
+        found = re.findall(
+            r'<button[^>]*data-propose-kind="%s"[^>]*>([^<]*)</button>' % kind, editor)
+        assert found == [label], f"needs exactly one {label} button"
+    assert len(re.findall(r"<button[^>]*data-propose-kind=", editor)) == 3
+
+
+def test_each_propose_button_posts_its_own_kind():
+    assert re.search(r"proposeReview\(\s*\w+\.dataset\.proposeKind\s*\)", JS)
+    body = re.search(r"async function proposeReview\(kind\)\s*\{(.*?)\n  \}", JS, re.DOTALL)
+    assert body is not None
+    text = body.group(1)
+    assert re.search(r'api\("POST", "/api/review/propose", \{\s*(kind,|kind:\s*kind)', text)
+    assert ".flag" not in text
+    assert "[data-propose-kind]" in text
+    assert "disabled = true" in text
+    assert "Proposing…" in text
+    assert '"#btn-review-propose"' not in JS
 
 
 def test_app_js_calls_the_propose_endpoint():
