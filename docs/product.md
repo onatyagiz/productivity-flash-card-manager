@@ -697,7 +697,7 @@ Strings by screen (screen numbers from `docs/design.md`, Screen inventory):
 - The `--category` filter in the web UI's Move cards panel: CLI only, by product decision.
 - A raw Anki query for migrate, and an `--imported-only` migrate switch: the deck-plus-category slice covers the need.
 - Opening the log in an editor, clearing the log, and a live log tail on the Logs tab, drawn in the 2026-08-04 design.
-- Editing a flagged card's Category or Deck on the Review tab: the editor holds Q and A only, because taxonomy edits belong to the Decks tab and the validator.
+- Editing a flagged card's own Category or Deck on the Review tab: the editor holds Q and A only, because taxonomy edits belong to the Decks tab and the validator. The new cards of a replace are another matter: the drafts panel lets the person pick their Deck (R9, R10), and they keep the original's Category.
 
 **Deferred, with the trigger that brings it back.**
 - Subdeck hierarchy (item 2): when the cards per deck make topic decks worth it. It comes before item 3.
