@@ -143,3 +143,23 @@ def test_names_the_four_choices_and_the_l1_rules():
     lowered = text.lower()
     for rule in ("self-contained", "acronym", "one idea", "plain text"):
         assert rule in lowered, rule
+
+
+def test_a_split_is_a_replace_with_several_drafts():
+    meta, body = _split()
+    assert "A split is a Replace with several drafts; a Replace with one draft is a rewrite." in body
+    description = meta["description"]
+    for choice in ("Replace", "Add prerequisites", "Clear flag", "Skip"):
+        assert choice in description, choice
+    phrase = "Replace (one new card, or several to split it)"
+    assert description.lower().count("split") == description.count(phrase)
+
+
+def test_replace_says_the_original_and_its_review_history_will_be_deleted():
+    sentence = "Before asking for the OK on a Replace, say that the original card will be deleted, with its review history."
+    lines = _text().split("\n")
+    assert sentence in _text()
+    at = next(i for i, line in enumerate(lines) if sentence in line)
+    heading = lines.index("## Replace and Add prerequisites")
+    command = next(i for i, line in enumerate(lines) if line.endswith("review replace <<'EOF'"))
+    assert heading < at < command

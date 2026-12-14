@@ -1,6 +1,6 @@
 ---
 name: flashcard-review-flagged
-description: Review the Anki cards the person has flagged, one card at a time, and replace, split, add prerequisites to, unflag or skip each. Use only when the person asks for it in their own message, for example "review my flagged cards", "review flagged flashcards", "go through my flagged Anki cards", "fix the flagged cards" or "flashcard review session".
+description: Review the Anki cards the person has flagged, one card at a time, choosing for each Replace (one new card, or several to split it), Add prerequisites, Clear flag or Skip. Use only when the person asks for it in their own message, for example "review my flagged cards", "review flagged flashcards", "go through my flagged Anki cards", "fix the flagged cards" or "flashcard review session".
 allowed-tools: Bash(/Users/yagizonat/Documents/Projects/productivity-flash-card-manager/.venv/bin/flashcards review:*)
 ---
 
@@ -34,7 +34,7 @@ The output is one JSON object: `count`, `cards` (each with `card_id`, `question`
 
 ## One card at a time
 
-Show the card's question, answer, Category, Deck and queue label, and say `Anki-only` when `in_markdown` is false. Offer four choices: `Replace`, `Add prerequisites`, `Clear flag` and `Skip`. You may suggest one; the person decides. Move on only when the card is applied, cleared or skipped.
+Show the card's question, answer, Category, Deck and queue label, and say `Anki-only` when `in_markdown` is false. Offer four choices: `Replace`, `Add prerequisites`, `Clear flag` and `Skip`. A split is a Replace with several drafts; a Replace with one draft is a rewrite. You may suggest one; the person decides. Move on only when the card is applied, cleared or skipped.
 
 ## Drafts
 
@@ -50,7 +50,7 @@ Each draft takes the original's Category, which you show and never ask for; an e
 
 ## Replace and Add prerequisites
 
-Both run the same command, with the person's OK for this card. For a prerequisite, first say that the original will be deleted. `old_front` is the card's `question` from the list, unchanged. Each draft has `question`, `answer` and `deck`. Do not put a Category in the input.
+Both run the same command, with the person's OK for this card. Before asking for the OK on a Replace, say that the original card will be deleted, with its review history. For a prerequisite, first say that the original will be deleted. `old_front` is the card's `question` from the list, unchanged. Each draft has `question`, `answer` and `deck`. Do not put a Category in the input.
 
 ```
 /Users/yagizonat/Documents/Projects/productivity-flash-card-manager/.venv/bin/flashcards review replace <<'EOF'
