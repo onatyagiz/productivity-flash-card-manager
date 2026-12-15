@@ -118,7 +118,7 @@ Deletion has one path, reached from Save rewrite, Accept prereqs and Accept spli
 2. Resolve the original's Anki note by its Front; refuse on none or several.
 3. One atomic write of the source file: the original block removed, the drafts appended as pending. A Delete appends nothing, and for an Anki-only card, which has no block, it writes nothing.
 4. `deleteNotes` on the original: the note, its card and its review history. Irreversible. The Review tab asks no confirm first (decided 2026-12-14); a session deletes only after the person's OK (V4, V11).
-5. Commit and push the personal repo.
+5. Commit and push the personal repo, only when step 3 wrote the notes file (`docs/product.md`, G7). An Anki-only replace still appends its drafts and commits; an Anki-only Delete writes nothing, so it makes no commit.
 
 If step 4 fails, step 3's write stands and the original note stays flagged in Anki; decided 2026-12-14, the person accepts that outcome, which `docs/product.md`, R10, states in full. After a failed Delete the note is listed as Anki-only, and a second Delete removes it with no write (V11).
 

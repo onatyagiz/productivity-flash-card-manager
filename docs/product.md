@@ -573,7 +573,7 @@ Decided 2026-12-14 (F-008): the person reviews flagged cards in a Claude Code se
 - **Copy:** none.
 
 ### G3. Pull before reading
-- **When:** before `sync`, `migrate --apply` (CLI and UI), every taxonomy edit (`decks add` and `decks remove` on the CLI; on the Decks tab, deck add, remove, promote and reject, and category add and remove), every review write (R4, R9, R10, and `flashcards review replace`, V5, V6), and N3 with `--apply`.
+- **When:** before `sync`, `migrate --apply` (CLI and UI), every taxonomy edit (`decks add` and `decks remove` on the CLI; on the Decks tab, deck add, remove, promote and reject, and category add and remove), every review write (R4, R9, R10, `flashcards review replace`, V5, V6, and `flashcards review delete`, V11), and N3 with `--apply`.
 - **Does:** a merge pull. Any failure aborts the operation before a file is read.
 - **Copy:** G4, G5.
 
