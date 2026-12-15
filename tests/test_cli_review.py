@@ -79,14 +79,14 @@ def env(tmp_path, monkeypatch):
 def test_review_list_json_lists_every_flagged_card_with_the_v2_keys(env, capsys):
     assert env.run("--json") == 0
     out = json.loads(capsys.readouterr().out)
-    assert set(out) == {"count", "cards", "taxonomy"}
+    assert set(out) == {"count", "decks", "cards", "taxonomy"}
     assert out["count"] == 4
-    assert [c["card_id"] for c in out["cards"]] == [1, 2, 5, 6]
+    assert [c["card_id"] for c in out["cards"]] == [6, 5, 2, 1]
     keys = {"card_id", "note_id", "flag", "question", "answer", "deck",
             "queue_label", "category", "in_markdown"}
     for c in out["cards"]:
         assert set(c) == keys
-    c1, c2, c5, c6 = out["cards"]
+    c6, c5, c2, c1 = out["cards"]
     assert (c1["flag"], c1["category"], c1["deck"], c1["queue_label"],
             c1["in_markdown"]) == (3, "Git", "Software Engineering", "review", True)
     assert c1["answer"] == "An independent line of work in git."
@@ -98,6 +98,11 @@ def test_review_list_json_lists_every_flagged_card_with_the_v2_keys(env, capsys)
         "Psychology", "learning", False)
     assert c6["category"] == ""
     assert out["taxonomy"] == {"categories": CATEGORIES, "approved_decks": DECKS}
+    # only the note id orders the cards: the older card 1 comes first at note 70
+    env.client.cards[0]["note"] = 70
+    assert env.run("--json") == 0
+    out = json.loads(capsys.readouterr().out)
+    assert [c["card_id"] for c in out["cards"]] == [1, 6, 5, 2]
 
 
 def test_review_list_text_prints_the_v2_copy(env, capsys):
@@ -105,10 +110,10 @@ def test_review_list_text_prints_the_v2_copy(env, capsys):
     short = LONG_Q[:59] + "…"
     assert capsys.readouterr().out == (
         "4 flagged card(s):\n"
-        "  1  What is a branch?  (Software Engineering · review)\n"
-        "  2  What is cognitive dissonance?  (Psychology · new)\n"
-        "  5  What is a data lake?  (Psychology · learning · Anki-only)\n"
         f"  6  {short}  (Software Engineering · review · Anki-only)\n"
+        "  5  What is a data lake?  (Psychology · learning · Anki-only)\n"
+        "  2  What is cognitive dissonance?  (Psychology · new)\n"
+        "  1  What is a branch?  (Software Engineering · review)\n"
     )
 
 
@@ -117,7 +122,7 @@ def test_review_list_with_no_flagged_card(env, capsys):
         c["flags"] = 0
     assert env.run("--json") == 0
     assert json.loads(capsys.readouterr().out) == {
-        "count": 0, "cards": [],
+        "count": 0, "decks": [], "cards": [],
         "taxonomy": {"categories": CATEGORIES, "approved_decks": DECKS}}
     assert env.run() == 0
     assert capsys.readouterr().out == "No flagged cards.\n"
@@ -125,6 +130,53 @@ def test_review_list_with_no_flagged_card(env, capsys):
 
 def _snapshot(root):
     return {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+
+DECKS_SEEN = [{"deck": "Psychology", "count": 2},
+              {"deck": "Software Engineering", "count": 2}]
+
+
+def test_review_list_decks_name_each_flagged_deck_once_ordered_ignoring_case(
+        env, capsys):
+    assert env.run("--json") == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["decks"] == DECKS_SEEN
+    assert all(set(d) == {"deck", "count"} for d in out["decks"])
+    assert sum(d["count"] for d in out["decks"]) == out["count"]
+    env.client.cards[4]["deck"] = "algorithms"
+    assert env.run("--json") == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["decks"] == [{"deck": "algorithms", "count": 1},
+                            {"deck": "Psychology", "count": 2},
+                            {"deck": "Software Engineering", "count": 1}]
+
+
+@pytest.mark.parametrize("deck,ids", [("Psychology", [5, 2]),
+                                      ("psychology", []),
+                                      ("Nowhere", [])])
+def test_review_list_deck_narrows_count_and_cards_to_that_deck_exactly(
+        env, capsys, deck, ids):
+    before = _snapshot(env.tmp)
+    assert env.run("--json", "--deck", deck) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["count"] == len(ids)
+    assert [c["card_id"] for c in out["cards"]] == ids
+    assert out["decks"] == DECKS_SEEN
+    assert env.run("--deck", deck) == 0
+    text = capsys.readouterr().out
+    if ids:
+        short = "What is a data lake?"
+        assert text == (
+            "2 flagged card(s):\n"
+            f"  5  {short}  (Psychology · learning · Anki-only)\n"
+            "  2  What is cognitive dissonance?  (Psychology · new)\n")
+    else:
+        assert text == "No flagged cards.\n"
+    assert _snapshot(env.tmp) == before
+    assert env.pulls == [] and env.commits == [] and env.gits == []
+    c = env.client
+    assert not (c.added or c.field_updates or c.flag_updates
+                or c.note_deletions or c.deck_changes or c.created_decks)
 
 
 def test_review_list_writes_nothing_and_does_not_pull(env):

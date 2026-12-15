@@ -151,6 +151,8 @@ def build_parser() -> argparse.ArgumentParser:
         "list", parents=[common], help="list every flagged card")
     p_review_list.add_argument("--json", action="store_true",
                                help="print one JSON object instead of text")
+    p_review_list.add_argument("--deck", default=None,
+                               help="only the cards in this deck, exact name")
 
     review_sub.add_parser(
         "replace", parents=[common],
@@ -430,11 +432,21 @@ def cmd_review(args, config: Config) -> int:
         md_cards, _, _ = parse_file(path)
         rows = fetch_flagged(AnkiClient(config.anki_connect_url), md_cards,
                              categories=taxonomy.categories)
+        rows = sorted(rows, key=lambda r: r.note_id, reverse=True)
+        deck_counts: dict[str, int] = {}
+        for r in rows:
+            deck_counts[r.deck] = deck_counts.get(r.deck, 0) + 1
+        decks = [{"deck": d, "count": n}
+                 for d, n in sorted(deck_counts.items(),
+                                    key=lambda kv: kv[0].casefold())]
+        if args.deck is not None:
+            rows = [r for r in rows if r.deck == args.deck]
         if args.json:
             cards = [{k: v for k, v in r.to_dict().items() if k in REVIEW_CARD_KEYS}
                      for r in rows]
             print(json.dumps({
                 "count": len(cards),
+                "decks": decks,
                 "cards": cards,
                 "taxonomy": {"categories": list(taxonomy.categories),
                              "approved_decks": list(taxonomy.approved_decks)},
