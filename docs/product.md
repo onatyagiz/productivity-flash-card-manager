@@ -466,7 +466,7 @@ Decided 2026-12-14 (F-008): the person reviews flagged cards in a Claude Code se
 ### V3. One flagged card
 - **When:** the session reaches a card, in the deck the person chose, newest first (V1, V2).
 - **Does:** shows its question, answer, Category, Deck and queue label, and `Anki-only` for an Anki-only card, then asks what happens to it. Six choices, Delete and Learning session decided 2026-12-15, numbered in a fixed order so the person can answer with the number or the name (decided 2026-12-15): Replace (V5), Add prerequisites (V6), Delete (V11), Learning session (V12), Clear flag (V7), Skip. Claude may suggest one; the person decides. Skip writes nothing: the card stays flagged, and comes back if the person picks its deck again in this session, or in the next session. The session moves to the next card only when this one is applied, deleted, cleared or skipped; a learning session leaves it the current card (V12).
-- **Copy:** the choices, one per line, in this order: `1. Replace`, `2. Add prerequisites`, `3. Delete`, `4. Learning session`, `5. Clear flag`, `6. Skip`. After a learning session the other five are offered with the same numbers, 4 left out.
+- **Copy:** the choices, one per line, in this order: `1. Replace`, `2. Add prerequisites`, `3. Delete`, `4. Learning session`, `5. Clear flag`, `6. Skip`. The skill states with them, as written (wording fixed 2026-12-15, F-008-F4's plan): `The person may answer with the number or the name.` and `After a learning session the other five are offered with the same numbers, 4 left out.`
 
 ### V4. Drafts and the OK
 - **When:** the person chooses Replace or Add prerequisites.
