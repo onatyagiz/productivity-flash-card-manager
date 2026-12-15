@@ -76,7 +76,7 @@ With no database, these are enforced in the code paths named, and the product de
 5. **Writes to the source file are atomic and local.** Every write goes to a temporary file in the same directory and replaces the original in one step. Only the target block's lines change; neighbouring blocks stay byte-identical.
 6. **Values are never invented.** Reformat inserts empty lines (N1). A new card's Category is always the original's, and nobody changes it; its Deck is the original's unless the person picks another approved deck; neither ever comes from the LLM (L2, V4). An Anki-only card's Category is the taxonomy category its note's tag maps to, ignoring case, or empty when no single one does (`docs/product.md`, Review of flagged cards).
 7. **Scheduling is never written.** Only `changeDeck` and the flag write change existing Anki cards, and both keep scheduling; a rewrite never edits a note in place, it replaces it (invariant 8). No due, interval or ease value is ever set.
-8. **The only delete is the replace of a flagged card, and the Anki delete is last.** Save rewrite, Accept prereqs and Accept split on the Review tab (R4, R9, R10; decided 2026-12-14, D20) and `flashcards review replace`, which a session runs for Replace and for Add prerequisites (V5, V6), reach it through one function (Auth, and account deletion, below).
+8. **The only delete is the replace or the Delete of a flagged card, and the Anki delete is last.** Save rewrite, Accept prereqs and Accept split on the Review tab (R4, R9, R10; decided 2026-12-14, D20), `flashcards review replace`, which a session runs for Replace and for Add prerequisites (V5, V6), and `flashcards review delete`, which a session runs for Delete (V11; decided 2026-12-15), reach it through one function (Auth, and account deletion, below). A Delete is that function with no drafts; `review replace` keeps refusing an empty `cards` list (V8), so only the command named for it deletes a card with nothing in its place.
 9. **One run job at a time.** A second run, and any migrate apply or review write from the web UI, is refused while a run-bar job is busy (U2, M9, R7). The lock lives in the web server's process, so no CLI command sees it: a `sync`, `migrate --apply` or `flashcards review` write from a terminal or a Claude Code session is not refused (`docs/product.md`, V10). Decided 2026-12-14 (D19): CLI writes and the web server share no lock. A web Sync that read the source file before a CLI write and writes its dates after it puts back the lines it read; the person accepts that risk rather than add a lock file both processes would have to honour.
 10. **The server listens on the loopback address only.** It refuses to bind anywhere else.
 
@@ -99,6 +99,7 @@ Every action that writes, what it checks first, what it writes, its commit messa
 | Accept prereqs (R9) | Pull; not busy; every draft complete; note resolved | As Accept split | `flashcards review: <n> prereq card(s)` | The note is gone, so the second is refused (R5) before writing |
 | Accept split (R10) | Pull; not busy; drafts complete; note resolved | One atomic write: block removed, drafts appended; then `deleteNotes` | `flashcards review: split '<question>' into <n> card(s)` | The note is gone, so the second is refused (R5) before writing |
 | `flashcards review replace` (V5, V6) | Input complete (V8); pull; note resolved. No busy check (V10) | As Accept split | `flashcards review: replace '<question>' with <n> card(s)` | As Accept split |
+| `flashcards review delete` (V11) | Input complete, with no `cards` key (V8); pull; note resolved. No busy check (V10) | One atomic write: the block removed, nothing appended; for an Anki-only card no write; then `deleteNotes` | `flashcards review: delete '<question>'` | The note is gone, so the second is refused (R5) before writing |
 | `flashcards review clear-flag` (V7) | Input complete (V8). No busy check (V10) | The card's flag, 0 | – | Same flag |
 | Save keys (L8) | Key names known | The keys file, mode 600 | – | Same content |
 | Category cleanup (N3) | Pull with `--apply` | Category lines; with `--anki`, tag renames in every note | `cleanup: migrate categories to taxonomy names` | The second run changes nothing |
@@ -111,15 +112,15 @@ There are no accounts and no sign-in: one person, one machine (`CLAUDE.md`, Scop
 
 What is stored about the person: their cards, taxonomy, config and log, all in their own files, and their Anki collection. The log holds questions cut to 60 characters (SKIP, HELD, dry-run and failure lines) and never an answer. An LLM proposal sends the card's question, answer and the person's guidance to the chosen provider (Anthropic, OpenAI or Google). A `/flashcard-review-flagged` session (`docs/product.md`, V1) runs inside the person's own Claude Code session, so the flagged cards it lists and the drafts it writes go to Anthropic as part of that session. Nothing else leaves the machine except the personal repo push to GitHub.
 
-Deletion has one path, reached from Save rewrite, Accept prereqs and Accept split on the Review tab (`docs/product.md`, R4, R9, R10) and from `flashcards review replace` (V5, V6), in this order:
+Deletion has one path, reached from Save rewrite, Accept prereqs and Accept split on the Review tab (`docs/product.md`, R4, R9, R10), from `flashcards review replace` (V5, V6) and, decided 2026-12-15, from `flashcards review delete` (V11), in this order:
 
 1. Pull the personal repo (G3); a failure aborts before anything is read.
 2. Resolve the original's Anki note by its Front; refuse on none or several.
-3. One atomic write of the source file: the original block removed, the drafts appended as pending.
-4. `deleteNotes` on the original: the note, its card and its review history. Irreversible. The Review tab asks no confirm first (decided 2026-12-14); a session deletes only after the person's OK (V4).
+3. One atomic write of the source file: the original block removed, the drafts appended as pending. A Delete appends nothing, and for an Anki-only card, which has no block, it writes nothing.
+4. `deleteNotes` on the original: the note, its card and its review history. Irreversible. The Review tab asks no confirm first (decided 2026-12-14); a session deletes only after the person's OK (V4, V11).
 5. Commit and push the personal repo.
 
-If step 4 fails, step 3's write stands and the original note stays flagged in Anki; decided 2026-12-14, the person accepts that outcome, which `docs/product.md`, R10, states in full.
+If step 4 fails, step 3's write stands and the original note stays flagged in Anki; decided 2026-12-14, the person accepts that outcome, which `docs/product.md`, R10, states in full. After a failed Delete the note is listed as Anki-only, and a second Delete removes it with no write (V11).
 
 Nothing else deletes. Removing a deck or category from the taxonomy deletes no card and no Anki deck; emptied Anki decks are deleted by hand in Anki. Rejecting a proposed deck deletes only its taxonomy entry.
 
@@ -167,8 +168,8 @@ The test command and the one-test command are in `CLAUDE.md`, Stack. Tests live 
 | `test_writeback.py` | Atomic, block-local writes (invariant 5) |
 | `test_deck_migration.py`, `test_cli_migrate.py`, `test_webui_migrate.py` | M |
 | `test_review.py`, `test_webui_review.py` | R, and the review side of L |
-| `test_cli_review.py` | The `flashcards review` commands (V2, V5, V7 to V9) |
-| `test_review_skill.py` | The `/flashcard-review-flagged` skill, read as text (V1, V3, V4; `docs/frontend.md`, Tests) |
+| `test_cli_review.py` | The `flashcards review` commands (V2, V5, V7 to V9, V11) |
+| `test_review_skill.py` | The `/flashcard-review-flagged` skill, read as text (V1, V3, V4, V6, V11, V12; `docs/frontend.md`, Tests) |
 | `test_llm.py` | Providers, retries, keys (L) |
 | `test_personal_repo.py` | G |
 | `test_config.py`, `test_config_write.py`, `test_cli_settings.py` | C, and the `decks` and `logs` commands |
