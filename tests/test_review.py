@@ -242,6 +242,27 @@ def test_rewrite_refuses_an_empty_question_or_answer_before_any_anki_call(
     assert valid_md.read_bytes() == before
 
 
+def test_rewrite_refuses_a_markdown_card_with_an_empty_deck(tmp_path):
+    path = tmp_path / "cards.md"
+    path.write_text(
+        "**Q:** What is a branch?\n**A:** A line of work.\n"
+        "* **Category:** Git\n* **Deck:**\n"
+        "* **Added:** 2026-07-25\n* **Imported:**\n", encoding="utf-8")
+    cards, _, lines = parse_file(path)
+    before = path.read_bytes()
+    client = FakeAnkiClient(cards=_flagged_cards())
+    with pytest.raises(ReviewError) as exc:
+        rewrite_card(
+            cards, lines, client, path,
+            card_id=1, old_front="What is a branch?",
+            question="What is a git branch?", answer="A pointer.",
+            added="2026-12-14",
+        )
+    assert str(exc.value) == "A draft card is missing its deck."
+    assert path.read_bytes() == before
+    assert client.note_deletions == []
+
+
 def test_rewrite_resolves_note_by_old_front_before_mutating(valid_md):
     cards, _, lines = parse_file(valid_md)
     client = FakeAnkiClient(cards=_flagged_cards())

@@ -621,6 +621,23 @@ def test_accept_split_takes_the_originals_category_and_checks_only_question_answ
     assert rev.client.note_deletions == [[101]]
 
 
+def test_accept_split_anki_only_card_takes_its_category_from_the_tag(rev):
+    rev.client.cards[1]["tags"] = ["DevOps"]
+    before = rev.source.read_text(encoding="utf-8")
+    drafts = [
+        {"question": "Q one?", "answer": "A one.", "deck": "Psychology"},
+        {"question": "Q two?", "answer": "A two.", "deck": "Psychology"},
+    ]
+    status, payload = _request(rev.base, "POST", "/api/review/accept-split", {
+        "card_id": 2, "old_front": "Anki-only orphan?", "cards": drafts,
+    })
+    assert status == 200
+    assert payload["in_markdown"] is False
+    text = rev.source.read_text(encoding="utf-8")
+    assert text.startswith(before)
+    assert text[len(before):].count("* **Category:** DevOps\n") == 2
+
+
 def test_accept_split_refuses_a_draft_without_a_deck(rev):
     before = rev.source.read_bytes()
     status, payload = _request(rev.base, "POST", "/api/review/accept-split", {
