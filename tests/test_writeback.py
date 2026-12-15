@@ -289,6 +289,25 @@ def test_append_cards_rejects_incomplete_cards(valid_md):
         append_cards(lines, [], added="2026-08-22")
 
 
+def test_append_cards_writes_an_empty_category_only_when_allowed(valid_md):
+    _, _, lines = parse_file(valid_md)
+    for empty in ("", "  "):
+        card = dict(NEW_CARDS[0], category=empty)
+        with pytest.raises(ValueError, match="category"):
+            append_cards(lines, [card], added="2026-08-22")
+        new_lines = append_cards(lines, [card], added="2026-08-22",
+                                 allow_empty_category=True)
+        assert new_lines[:len(lines)] == lines
+        tail = new_lines[len(lines):]
+        assert "* **Category:**\n" in tail
+        assert "* **Deck:** Software Engineering\n" in tail
+        assert "* **Added:** 2026-08-22\n" in tail
+        assert "* **Imported:**\n" in tail
+        cards2, issues = parse_lines(new_lines)
+        assert issues == []
+        assert cards2[-1].category == ""
+
+
 # --------------------------------------------------------------- delete_block
 
 def test_delete_block_removes_a_middle_card(valid_md):

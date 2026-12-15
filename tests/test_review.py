@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import pytest
 
+import flashcards.review as review_module
 from flashcards.parser import parse_file, parse_lines
 from flashcards.review import (
     FLAG_QUERY,
     ReviewError,
     accept_prereqs,
     accept_split,
-    classify_flag,
     clear_flag,
     fetch_flagged,
     list_flagged,
@@ -18,7 +18,7 @@ from flashcards.review import (
     propose_rewrite,
     rewrite_card,
 )
-from conftest import FakeAnkiClient
+from conftest import VALID_MD, FakeAnkiClient
 
 
 def _flagged_cards():
@@ -48,14 +48,16 @@ def test_list_joins_markdown_and_marks_orphans(valid_md):
     matched = by_id[1]
     assert matched.in_markdown is True
     assert matched.flag == 3
-    assert matched.flag_label == "rewrite"
+    assert "flag_label" not in matched.to_dict()
+    assert matched.to_dict()["flag"] == 3
     assert matched.queue_label == "review"
     assert matched.question == "What is a branch?"
     assert matched.answer == "An independent line of work in git."
 
     orphan = by_id[2]
     assert orphan.in_markdown is False
-    assert orphan.flag_label == "split"
+    assert "flag_label" not in orphan.to_dict()
+    assert orphan.to_dict()["flag"] == 1
     assert orphan.answer == "no markdown"
 
     # Drafts inherit Category from the Markdown block; orphans have none.
@@ -65,14 +67,56 @@ def test_list_joins_markdown_and_marks_orphans(valid_md):
 
     md_preferred = by_id[3]
     assert md_preferred.in_markdown is True
-    assert md_preferred.flag_label == "prereq"
+    assert "flag_label" not in md_preferred.to_dict()
+    assert md_preferred.to_dict()["flag"] == 2
     assert "formal request" in md_preferred.answer
     assert md_preferred.answer != "stale anki back"
 
     reserved = by_id[5]
     assert reserved.flag == 4
-    assert reserved.flag_label == "reserved"
+    assert "flag_label" not in reserved.to_dict()
+    assert reserved.to_dict()["flag"] == 4
     assert reserved.in_markdown is False
+
+
+def _card(cid, front, deck="Psychology", tags=()):
+    return {"cardId": cid, "note": cid + 100, "front": front, "back": "a",
+            "deck": deck, "queue": 2, "type": 2, "flags": 1,
+            "tags": list(tags)}
+
+
+def test_fetch_flagged_reads_anki_only_category_from_its_tag(valid_md, taxonomy):
+    md_cards, _, _ = parse_file(valid_md)
+    client = FakeAnkiClient(cards=[
+        _card(1, "What is a branch?", "Software Engineering", ["Cognition"]),
+        _card(2, "Orphan one?", tags=["Data_Engineering", "leech"]),
+        _card(6, "Orphan two?", tags=["data_engineering"]),
+    ])
+    rows = {r.card_id: r for r in
+            fetch_flagged(client, md_cards, taxonomy.categories)}
+    assert rows[2].category == "Data Engineering"
+    assert rows[2].to_dict()["category"] == "Data Engineering"
+    assert rows[2].deck == "Psychology"
+    assert rows[6].category == "Data Engineering"
+    assert rows[1].category == "Git"
+    assert client.notes_info_calls == [[102, 106]]
+
+
+def test_fetch_flagged_leaves_anki_only_category_empty_without_a_single_match():
+    categories = ["Git", "GIT", "Cognition", "Data Engineering",
+                  "Data_Engineering"]
+    client = FakeAnkiClient(cards=[
+        _card(1, "no tag?"),
+        _card(2, "unknown tag?", tags=["Philosophy_Of_Mind"]),
+        _card(3, "two categories?", tags=["Git", "Cognition"]),
+        _card(4, "two normalise alike?", tags=["Data_Engineering"]),
+        _card(5, "two match by case?", tags=["git"]),
+    ])
+    rows = fetch_flagged(client, [], categories)
+    assert len(rows) == 5
+    for r in rows:
+        assert r.category == ""
+        assert r.deck == "Psychology"
 
 
 def test_fetch_flagged_uses_any_flag_query():
@@ -83,47 +127,140 @@ def test_fetch_flagged_uses_any_flag_query():
     assert all(r.flag != 0 for r in rows)
 
 
-def test_rewrite_updates_markdown_anki_and_clears_flag(valid_md):
+class RecordingClient(FakeAnkiClient):
+    """Records each Anki action name; keeps the file's text at deleteNotes."""
+
+    def __init__(self, *args, path=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.events: list[str] = []
+        self.path = path
+        self.text_at_delete = None
+
+    def find_duplicate(self, front):
+        self.events.append("findDuplicate")
+        return super().find_duplicate(front)
+
+    def cards_info(self, card_ids):
+        self.events.append("cardsInfo")
+        return super().cards_info(card_ids)
+
+    def notes_info(self, note_ids):
+        self.events.append("notesInfo")
+        return super().notes_info(note_ids)
+
+    def delete_notes(self, note_ids):
+        self.events.append("deleteNotes")
+        if self.path is not None:
+            self.text_at_delete = self.path.read_text(encoding="utf-8")
+        return super().delete_notes(note_ids)
+
+
+def test_rewrite_replaces_the_block_and_deletes_the_note_last(valid_md):
     cards, _, lines = parse_file(valid_md)
-    client = FakeAnkiClient(cards=_flagged_cards())
-    result, new_lines = rewrite_card(
+    client = RecordingClient(cards=_flagged_cards(), path=valid_md)
+    result, _ = rewrite_card(
         cards, lines, client, valid_md,
         card_id=1, old_front="What is a branch?",
         question="What is a git branch?",
-        answer="A pointer to a commit.",
+        answer="A pointer to a commit.\nIt moves as you commit.",
+        added="2026-12-14", categories=["Git"],
     )
     assert result.in_markdown is True
     assert result.note_id == 101
-    cards2, _, _ = parse_file(valid_md)
-    by_q = {c.question: c for c in cards2}
-    assert "What is a git branch?" in by_q
-    assert "What is a branch?" not in by_q
-    assert by_q["What is a git branch?"].answer == "A pointer to a commit."
-    info = client.cards_info([1])[0]
-    assert info["fields"]["Front"]["value"] == "What is a git branch?"
-    assert info["fields"]["Back"]["value"] == "A pointer to a commit."
-    assert info["flags"] == 0
-    assert client.field_updates == [
-        (101, "What is a git branch?", "A pointer to a commit."),
-    ]
-    assert client.flag_updates == [(1, 0)]
+    text = valid_md.read_text(encoding="utf-8")
+    assert "What is a branch?" not in text
+    for block in VALID_MD.split("\n\n"):
+        if "What is a branch?" not in block:
+            assert block.strip() in text
+    assert text.rstrip("\n").endswith(
+        "**Q:** What is a git branch?\n"
+        "**A:** A pointer to a commit.\n"
+        "It moves as you commit.\n"
+        "* **Category:** Git\n"
+        "* **Deck:** Software Engineering\n"
+        "* **Added:** 2026-12-14\n"
+        "* **Imported:**"
+    )
+    assert client.events == ["findDuplicate", "deleteNotes"]
+    assert client.text_at_delete == text
+    assert client.field_updates == []
+    assert client.flag_updates == []
+    assert client.note_deletions == [[101]]
 
 
-def test_rewrite_orphan_updates_anki_only(valid_md):
+@pytest.mark.parametrize("tags,category", [
+    (["Data_Engineering", "leech"], "Data Engineering"),
+    ([], ""),
+])
+def test_rewrite_anki_only_card_appends_with_its_category_and_anki_deck(
+        valid_md, tags, category):
     cards, _, lines = parse_file(valid_md)
     original = valid_md.read_text(encoding="utf-8")
-    client = FakeAnkiClient(cards=_flagged_cards())
+    anki = _flagged_cards()
+    anki[1]["tags"] = tags
+    client = RecordingClient(cards=anki, path=valid_md)
     result, _ = rewrite_card(
         cards, lines, client, valid_md,
         card_id=2, old_front="Anki-only orphan?",
-        question="Still an orphan?",
-        answer="still no markdown",
+        question="Still an orphan?", answer="still no markdown",
+        added="2026-12-14",
+        categories=["Git", "Cognition", "Data Engineering"],
     )
     assert result.in_markdown is False
-    assert valid_md.read_text(encoding="utf-8") == original
-    info = client.cards_info([2])[0]
-    assert info["fields"]["Front"]["value"] == "Still an orphan?"
-    assert info["flags"] == 0
+    text = valid_md.read_text(encoding="utf-8")
+    assert text.startswith(original)
+    appended = text[len(original):]
+    assert appended.count("**Q:**") == 1
+    assert "**Q:** Still an orphan?" in appended
+    assert f"* **Category:** {category}".rstrip() + "\n" in appended
+    assert "* **Deck:** Psychology" in appended
+    assert client.events == [
+        "findDuplicate", "cardsInfo", "notesInfo", "deleteNotes"]
+    assert client.note_deletions == [[102]]
+
+
+@pytest.mark.parametrize("card_id,old_front", [
+    (1, "What is a branch?"), (2, "Anki-only orphan?")])
+@pytest.mark.parametrize("question,answer,message", [
+    ("", "an answer", "A draft card is missing its question."),
+    ("  ", "an answer", "A draft card is missing its question."),
+    ("a question", "", "A draft card is missing its answer."),
+    ("a question", "\n", "A draft card is missing its answer."),
+])
+def test_rewrite_refuses_an_empty_question_or_answer_before_any_anki_call(
+        valid_md, card_id, old_front, question, answer, message):
+    cards, _, lines = parse_file(valid_md)
+    before = valid_md.read_bytes()
+    client = FakeAnkiClient(cards=_flagged_cards(), unreachable=True)
+    with pytest.raises(ReviewError) as exc:
+        rewrite_card(
+            cards, lines, client, valid_md,
+            card_id=card_id, old_front=old_front,
+            question=question, answer=answer, added="2026-12-14",
+        )
+    assert str(exc.value) == message
+    assert valid_md.read_bytes() == before
+
+
+def test_rewrite_refuses_a_markdown_card_with_an_empty_deck(tmp_path):
+    path = tmp_path / "cards.md"
+    path.write_text(
+        "**Q:** What is a branch?\n**A:** A line of work.\n"
+        "* **Category:** Git\n* **Deck:**\n"
+        "* **Added:** 2026-07-25\n* **Imported:**\n", encoding="utf-8")
+    cards, _, lines = parse_file(path)
+    before = path.read_bytes()
+    client = FakeAnkiClient(cards=_flagged_cards())
+    with pytest.raises(ReviewError) as exc:
+        rewrite_card(
+            cards, lines, client, path,
+            card_id=1, old_front="What is a branch?",
+            question="What is a git branch?", answer="A pointer.",
+            added="2026-12-14",
+        )
+    assert str(exc.value) == "A draft card is missing its deck."
+    assert path.read_bytes() == before
+    assert client.note_deletions == []
 
 
 def test_rewrite_resolves_note_by_old_front_before_mutating(valid_md):
@@ -148,7 +285,33 @@ def test_rewrite_resolves_note_by_old_front_before_mutating(valid_md):
     )
     assert seen == ["What is a branch?"]
     client.find_duplicate = original  # type: ignore[method-assign]
-    assert client.find_duplicate("What is a git branch?") == [101]
+    assert client.find_duplicate("What is a branch?") == []
+    assert client.note_deletions == [[101]]
+
+
+@pytest.mark.parametrize("first_question", [
+    "What is a git branch?", "What is a branch?"])
+def test_second_rewrite_is_refused_by_r5(valid_md, first_question):
+    cards, _, lines = parse_file(valid_md)
+    client = FakeAnkiClient(cards=_flagged_cards())
+    rewrite_card(
+        cards, lines, client, valid_md,
+        card_id=1, old_front="What is a branch?",
+        question=first_question, answer="first answer", added="2026-12-14",
+    )
+    after_first = valid_md.read_bytes()
+    cards2, _, lines2 = parse_file(valid_md)
+    with pytest.raises(ReviewError) as exc:
+        rewrite_card(
+            cards2, lines2, client, valid_md,
+            card_id=1, old_front="What is a branch?",
+            question="second", answer="second answer", added="2026-12-14",
+        )
+    assert str(exc.value) == (
+        "No Anki note with Front 'What is a branch?' "
+        "— resolve before rewriting.")
+    assert valid_md.read_bytes() == after_first
+    assert client.note_deletions == [[101]]
 
 
 def test_rewrite_errors_when_old_front_missing(tmp_path):
@@ -186,13 +349,9 @@ def test_clear_flag_only_touches_the_flag():
     assert client.flag_updates == [(1, 0)]
 
 
-def test_classify_flag_sets_triage_color():
-    client = FakeAnkiClient(cards=_flagged_cards())
-    classify_flag(client, 2, 3)
-    assert client.cards_info([2])[0]["flags"] == 3
-    assert client.field_updates == []
-    with pytest.raises(ReviewError, match="flag must be"):
-        classify_flag(client, 2, 4)
+def test_review_module_defines_no_flag_class():
+    for name in ("classify_flag", "FLAG_LABELS", "CLASSIFY_FLAGS"):
+        assert not hasattr(review_module, name)
 
 
 # ---------------------------------------------------- propose_rewrite (LLM)
@@ -320,49 +479,104 @@ DRAFTS = [
 ]
 
 
-def test_accept_prereqs_appends_pending_blocks_and_clears_the_flag(valid_md):
-    _, _, lines = parse_file(valid_md)
-    client = FakeAnkiClient(cards=_flagged_cards())
+PREREQ_DRAFTS = [
+    {"question": "What is a scheduler?", "answer": "It decides review times.",
+     "category": "DevOps", "deck": "Software Engineering"},
+    {"question": "What is retention?", "answer": "How much you remember.",
+     "category": "", "deck": "Psychology"},
+]
 
-    count, new_lines = accept_prereqs(
-        lines, client, valid_md,
-        card_id=3, cards=DRAFTS, added="2026-08-22",
+
+def test_accept_prereqs_replaces_the_block_and_deletes_the_note_last(valid_md):
+    md_cards, _, lines = parse_file(valid_md)
+    client = RecordingClient(cards=_flagged_cards(), path=valid_md)
+
+    result, new_lines = accept_prereqs(
+        md_cards, lines, client, valid_md,
+        card_id=1, old_front="What is a branch?",
+        cards=PREREQ_DRAFTS, added="2026-08-22", categories=["Git"],
     )
 
-    assert count == 2
-    on_disk = valid_md.read_text(encoding="utf-8")
-    assert "What is a scheduler?" in on_disk
-    assert "* **Added:** 2026-08-22" in on_disk
-    cards2, issues = parse_lines(new_lines)
+    assert (result.count, result.note_id, result.in_markdown) == (2, 101, True)
+    text = valid_md.read_text(encoding="utf-8")
+    assert "What is a branch?" not in text
+    for block in VALID_MD.split("\n\n"):
+        if "What is a branch?" not in block:
+            assert block.strip() in text
+    assert text.rstrip("\n").endswith(
+        "**Q:** What is a scheduler?\n"
+        "**A:** It decides review times.\n"
+        "* **Category:** Git\n"
+        "* **Deck:** Software Engineering\n"
+        "* **Added:** 2026-08-22\n"
+        "* **Imported:**\n"
+        "\n"
+        "**Q:** What is retention?\n"
+        "**A:** How much you remember.\n"
+        "* **Category:** Git\n"
+        "* **Deck:** Psychology\n"
+        "* **Added:** 2026-08-22\n"
+        "* **Imported:**"
+    )
+    _, issues = parse_lines(new_lines)
     assert issues == []
-    assert client.flag_updates == [(3, 0)]
-    # Originals stay: nothing was deleted or field-updated.
-    assert client.field_updates == []
-    assert getattr(client, "note_deletions", []) == []
-
-
-def test_accept_prereqs_rejects_incomplete_drafts(valid_md):
-    _, _, lines = parse_file(valid_md)
-    client = FakeAnkiClient(cards=_flagged_cards())
-    before = valid_md.read_text(encoding="utf-8")
-
-    with pytest.raises(ReviewError, match="category"):
-        accept_prereqs(
-            lines, client, valid_md, card_id=3,
-            cards=[{"question": "q", "answer": "a",
-                    "category": "", "deck": "D"}],
-            added="2026-08-22",
-        )
-    assert valid_md.read_text(encoding="utf-8") == before
+    assert client.events == ["findDuplicate", "deleteNotes"]
+    assert "What is a scheduler?" in client.text_at_delete
+    assert "What is retention?" in client.text_at_delete
     assert client.flag_updates == []
+    assert client.field_updates == []
+    assert client.note_deletions == [[101]]
 
 
-def test_accept_prereqs_requires_at_least_one_card(valid_md):
-    _, _, lines = parse_file(valid_md)
+@pytest.mark.parametrize("cards,message", [
+    ([], "Need at least one card to accept."),
+    ([{"question": "  ", "answer": "a", "deck": "D"}],
+     "A draft card is missing its question."),
+    ([{"question": "q", "answer": "", "deck": "D"}],
+     "A draft card is missing its answer."),
+    ([{"question": "q", "answer": "a"}],
+     "A draft card is missing its deck."),
+])
+def test_accept_prereqs_checks_only_question_answer_and_deck(
+        valid_md, cards, message):
+    md_cards, _, lines = parse_file(valid_md)
+    before = valid_md.read_bytes()
+    client = FakeAnkiClient(cards=_flagged_cards(), unreachable=True)
+    with pytest.raises(ReviewError) as exc:
+        accept_prereqs(
+            md_cards, lines, client, valid_md,
+            card_id=1, old_front="What is a branch?",
+            cards=cards, added="2026-08-22",
+        )
+    assert str(exc.value) == message
+    assert valid_md.read_bytes() == before
+
+
+@pytest.mark.parametrize("keeps_question", [True, False])
+def test_second_accept_prereqs_is_refused_by_r5(valid_md, keeps_question):
+    md_cards, _, lines = parse_file(valid_md)
     client = FakeAnkiClient(cards=_flagged_cards())
-    with pytest.raises(ReviewError, match="at least one"):
-        accept_prereqs(lines, client, valid_md,
-                       card_id=3, cards=[], added="2026-08-22")
+    drafts = [dict(d) for d in PREREQ_DRAFTS]
+    if keeps_question:
+        drafts[0]["question"] = "What is a branch?"
+    accept_prereqs(
+        md_cards, lines, client, valid_md, card_id=1,
+        old_front="What is a branch?", cards=drafts, added="2026-08-22",
+        categories=["Git"],
+    )
+    after_first = valid_md.read_bytes()
+    md_cards, _, lines = parse_file(valid_md)
+    with pytest.raises(ReviewError) as exc:
+        accept_prereqs(
+            md_cards, lines, client, valid_md, card_id=1,
+            old_front="What is a branch?", cards=drafts, added="2026-08-22",
+            categories=["Git"],
+        )
+    assert str(exc.value) == (
+        "No Anki note with Front 'What is a branch?' "
+        "— resolve before rewriting.")
+    assert valid_md.read_bytes() == after_first
+    assert client.note_deletions == [[101]]
 
 
 # -------------------------------------------------------------- accept_split

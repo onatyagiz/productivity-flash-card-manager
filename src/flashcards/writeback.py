@@ -96,17 +96,21 @@ def set_qa(lines: list[str], card: Card, question: str, answer: str) -> list[str
     return lines[:start] + [q_line] + a_lines + lines[tail_start:]
 
 
-def append_cards(lines: list[str], cards: list[dict], *, added: str) -> list[str]:
+def append_cards(lines: list[str], cards: list[dict], *, added: str,
+                 allow_empty_category: bool = False) -> list[str]:
     """Append new cards as canonical pending blocks at the end of the file.
 
     Each card dict needs non-empty question / answer / category / deck.
     Blocks get ``Added: <added>`` and an empty ``Imported:`` line, separated
-    by single blank lines, so the next sync imports them.
+    by single blank lines, so the next sync imports them. With
+    ``allow_empty_category`` an empty category is written as an empty line.
     """
     if not cards:
         raise ValueError("need at least one card to append")
     for card in cards:
         for key in ("question", "answer", "category", "deck"):
+            if key == "category" and allow_empty_category:
+                continue
             if not str(card.get(key) or "").strip():
                 raise ValueError(f"card is missing its {key}")
 
@@ -121,7 +125,8 @@ def append_cards(lines: list[str], cards: list[dict], *, added: str) -> list[str
                  f"**A:** {answer_parts[0]}\n"]
         block.extend(f"{part}\n" for part in answer_parts[1:])
         block.extend([
-            f"* **Category:** {str(card['category']).strip()}\n",
+            f"* **Category:** {str(card.get('category') or '').strip()}".rstrip()
+            + "\n",
             f"* **Deck:** {str(card['deck']).strip()}\n",
             f"* **Added:** {added}\n",
             "* **Imported:**\n",

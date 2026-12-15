@@ -8,7 +8,6 @@
     dirty: false,
     busy: false,
     logFilter: "",
-    reviewFilter: "",
     reviewCards: [],
     reviewSelectedId: null,
     reviewOldFront: "",
@@ -371,12 +370,6 @@
     }
   }
 
-  const CLASSIFY_FLAGS = { 1: "Split", 2: "Prereq", 3: "Rewrite" };
-
-  function isUnclassified(card) {
-    return card.flag !== 1 && card.flag !== 2 && card.flag !== 3;
-  }
-
   async function refreshReview() {
     const form = $("#review-form");
     const down = $("#review-anki-down");
@@ -388,7 +381,6 @@
       const count = data.count || 0;
       $("#review-count").textContent = String(count);
       $("#review-tab-count").textContent = String(count);
-      updateReviewFilterLabels();
       renderReviewList();
     } catch (e) {
       form.hidden = true;
@@ -399,46 +391,19 @@
       state.reviewCards = [];
       state.reviewSelectedId = null;
       $("#review-editor").hidden = true;
-      updateReviewFilterLabels();
-      syncClassifyButtons();
     }
-  }
-
-  function updateReviewFilterLabels() {
-    const counts = { all: state.reviewCards.length, 1: 0, 2: 0, 3: 0, unclass: 0 };
-    for (const card of state.reviewCards) {
-      if (card.flag === 1 || card.flag === 2 || card.flag === 3) {
-        counts[card.flag] += 1;
-      } else {
-        counts.unclass += 1;
-      }
-    }
-    const labels = { "": "All", 1: "Split", 2: "Prereq", 3: "Rewrite", unclass: "Unclass." };
-    $$("#review-filters [data-review-filter]").forEach((btn) => {
-      const key = btn.dataset.reviewFilter;
-      const n = key === "" ? counts.all : key === "unclass" ? counts.unclass : counts[Number(key)];
-      btn.textContent = `${labels[key] || key} ${n}`;
-    });
-  }
-
-  function visibleReviewCards() {
-    const filter = state.reviewFilter;
-    if (!filter) return state.reviewCards;
-    if (filter === "unclass") return state.reviewCards.filter(isUnclassified);
-    return state.reviewCards.filter((c) => String(c.flag) === filter);
   }
 
   function renderReviewList() {
     const list = $("#review-list");
     list.innerHTML = "";
-    const rows = visibleReviewCards();
+    const rows = state.reviewCards;
     if (!rows.length) {
       const li = document.createElement("li");
       li.className = "field__hint";
       li.style.padding = "8px 12px";
-      li.textContent = state.reviewFilter ? "None in this filter." : "No flagged cards.";
+      li.textContent = "No flagged cards.";
       list.appendChild(li);
-      syncClassifyButtons();
       return;
     }
     for (const card of rows) {
@@ -455,16 +420,6 @@
       li.addEventListener("click", () => selectReviewCard(card.card_id));
       list.appendChild(li);
     }
-    syncClassifyButtons();
-  }
-
-  function syncClassifyButtons() {
-    const card = state.reviewCards.find((c) => c.card_id === state.reviewSelectedId);
-    $$("#review-classify [data-review-flag]").forEach((btn) => {
-      btn.disabled = !card;
-      const flag = Number(btn.dataset.reviewFlag);
-      btn.setAttribute("aria-pressed", String(Boolean(card) && card.flag === flag));
-    });
   }
 
   function selectReviewCard(cardId) {
@@ -478,29 +433,10 @@
     $("#review-editor").hidden = false;
     $("#review-editor-hint").textContent = card.in_markdown
       ? ""
-      : "Anki-only — save writes Anki, not Markdown.";
+      : "Anki-only — Save rewrite adds the rewritten card to the notes file and deletes this note.";
     $("#review-propose-hint").hidden = true;
     cancelReviewDrafts();
-    syncProposeButton(card);
     renderReviewList();
-  }
-
-  async function classifyReviewCard(flag) {
-    const card = state.reviewCards.find((c) => c.card_id === state.reviewSelectedId);
-    if (!card) return;
-    try {
-      await api("POST", "/api/review/classify", {
-        card_id: card.card_id,
-        flag,
-      });
-      card.flag = flag;
-      card.flag_label = CLASSIFY_FLAGS[flag].toLowerCase();
-      updateReviewFilterLabels();
-      syncProposeButton(card);
-      renderReviewList();
-    } catch (e) {
-      showBanner("err", "Could not classify card", e.message);
-    }
   }
 
   function renderKeyStatus(payload) {
@@ -579,30 +515,14 @@
     }
   }
 
-  function reviewKindFor(card) {
-    if (card.flag === 1) return "split";
-    if (card.flag === 2) return "prereq";
-    return "rewrite";
-  }
-
-  const PROPOSE_LABELS = {
-    rewrite: "Propose rewrite",
-    prereq: "Propose prereqs",
-    split: "Propose split",
-  };
-
-  function syncProposeButton(card) {
-    $("#btn-review-propose").textContent =
-      PROPOSE_LABELS[card ? reviewKindFor(card) : "rewrite"];
-  }
-
-  async function proposeReview() {
+  async function proposeReview(kind) {
     const card = state.reviewCards.find((c) => c.card_id === state.reviewSelectedId);
     if (!card) return;
-    const kind = reviewKindFor(card);
-    const btn = $("#btn-review-propose");
+    const buttons = $$("[data-propose-kind]");
+    const btn = buttons.find((b) => b.dataset.proposeKind === kind);
+    const label = btn.textContent;
     const hint = $("#review-propose-hint");
-    btn.disabled = true;
+    buttons.forEach((b) => { b.disabled = true; });
     btn.textContent = "Proposing…";
     hint.hidden = true;
     try {
@@ -624,7 +544,6 @@
           cards: proposal.cards.map((c) => ({
             question: c.question,
             answer: c.answer,
-            category: card.category || "",
             deck: card.deck || "",
           })),
         };
@@ -636,8 +555,8 @@
       hint.textContent = e.message;
       hint.hidden = false;
     } finally {
-      btn.disabled = false;
-      syncProposeButton(card);
+      buttons.forEach((b) => { b.disabled = false; });
+      btn.textContent = label;
     }
   }
 
@@ -662,10 +581,9 @@
     panel.hidden = false;
     $("#review-drafts-title").textContent = drafts.kind === "split"
       ? "Proposed split — replaces the original card"
-      : "Proposed prerequisite cards — the original stays";
-    $("#review-drafts-hint").textContent = drafts.kind === "split"
-      ? "Accepting deletes the original note from Anki (after a confirm)."
-      : "Accepted cards are added as pending and imported by the next sync.";
+      : "Proposed prerequisite cards — replace the original card";
+    $("#review-drafts-hint").textContent =
+      "Accepting deletes the original note from Anki.";
 
     const list = $("#review-drafts-list");
     list.innerHTML = "";
@@ -688,15 +606,6 @@
       a.value = draft.answer;
       a.addEventListener("input", () => {
         draft.answer = a.value;
-        syncDraftAccept();
-      });
-
-      const cat = document.createElement("input");
-      cat.className = "input";
-      cat.value = draft.category;
-      cat.placeholder = "Category";
-      cat.addEventListener("input", () => {
-        draft.category = cat.value;
         syncDraftAccept();
       });
 
@@ -731,7 +640,6 @@
 
       li.appendChild(draftField(`Q (card ${idx + 1})`, q));
       li.appendChild(draftField("A", a));
-      li.appendChild(draftField("Category", cat));
       li.appendChild(draftField("Deck", deck));
       const row = document.createElement("div");
       row.className = "row";
@@ -747,12 +655,15 @@
     const btn = $("#btn-drafts-accept");
     if (!drafts) return;
     const complete = drafts.cards.length > 0 && drafts.cards.every((c) =>
-      c.question.trim() && c.answer.trim() && c.category.trim() && c.deck.trim()
+      c.question.trim() && c.answer.trim() && c.deck.trim()
     );
     btn.disabled = !complete;
-    btn.textContent = drafts.kind === "split"
-      ? `Replace original with ${drafts.cards.length} card(s)`
-      : `Add ${drafts.cards.length} card(s)`;
+    btn.textContent = `Replace original with ${drafts.cards.length} card(s)`;
+    const original = (state.reviewOldFront || "").trim().toLowerCase();
+    const keeps = drafts.cards.some((c) => c.question.trim().toLowerCase() === original);
+    const hint = $("#review-drafts-question-hint");
+    hint.textContent = "No draft keeps the original question — its content is lost unless a draft carries it.";
+    hint.hidden = drafts.kind !== "prereq" || keeps;
   }
 
   function cancelReviewDrafts() {
@@ -764,13 +675,6 @@
     const drafts = state.reviewDrafts;
     const card = state.reviewCards.find((c) => c.card_id === state.reviewSelectedId);
     if (!drafts || !card) return;
-    if (drafts.kind === "split") {
-      const ok = confirm(
-        "Accepting the split permanently deletes the original card " +
-        "(note, scheduling history) from Anki. Continue?"
-      );
-      if (!ok) return;
-    }
     const btn = $("#btn-drafts-accept");
     btn.disabled = true;
     try {
@@ -784,6 +688,7 @@
       } else {
         await api("POST", "/api/review/accept-prereqs", {
           card_id: card.card_id,
+          old_front: state.reviewOldFront || card.question,
           cards: drafts.cards,
         });
         showBanner("ok", `Added ${drafts.cards.length} prereq cards`, card.question);
@@ -1040,23 +945,11 @@
       $(`#${id}`).addEventListener("change", migSyncButtons);
     });
 
-    $$("#review-filters [data-review-filter]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        $$("#review-filters [data-review-filter]").forEach((b) =>
-          b.setAttribute("aria-pressed", String(b === btn)),
-        );
-        state.reviewFilter = btn.dataset.reviewFilter || "";
-        renderReviewList();
-      });
-    });
-    $$("#review-classify [data-review-flag]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        classifyReviewCard(Number(btn.dataset.reviewFlag));
-      });
-    });
     $("#btn-review-save").addEventListener("click", () => saveReviewRewrite());
     $("#btn-review-clear").addEventListener("click", () => clearReviewFlag());
-    $("#btn-review-propose").addEventListener("click", () => proposeReview());
+    $$("[data-propose-kind]").forEach((btn) => {
+      btn.addEventListener("click", () => proposeReview(btn.dataset.proposeKind));
+    });
     $("#btn-drafts-accept").addEventListener("click", () => acceptReviewDrafts());
     $("#btn-drafts-cancel").addEventListener("click", () => cancelReviewDrafts());
     $("#btn-draft-add").addEventListener("click", () => {
@@ -1065,7 +958,6 @@
       state.reviewDrafts.cards.push({
         question: "",
         answer: "",
-        category: (card && card.category) || "",
         deck: (card && card.deck) || "",
       });
       renderReviewDrafts();

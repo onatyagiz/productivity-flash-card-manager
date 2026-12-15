@@ -103,6 +103,7 @@ class FakeAnkiClient(AnkiClient):
         self.field_updates: list[tuple[int, str, str]] = []
         self.flag_updates: list[tuple[int, int]] = []
         self.note_deletions: list[list[int]] = []
+        self.notes_info_calls: list[list[int]] = []
 
     def invoke(self, action, **params):
         raise AssertionError(f"unexpected raw invoke({action!r}) in tests")
@@ -185,6 +186,30 @@ class FakeAnkiClient(AnkiClient):
             for i in card_ids
             if (c := by_id.get(int(i))) is not None
         ]
+
+    def notes_info(self, note_ids):
+        self._check_reachable()
+        ids = [int(i) for i in note_ids]
+        self.notes_info_calls.append(ids)
+        out = []
+        for nid in ids:
+            cards = [c for c in self.cards
+                     if int(c.get("note", c["cardId"])) == nid]
+            if not cards:
+                out.append({})
+                continue
+            first = cards[0]
+            out.append({
+                "noteId": nid,
+                "tags": list(first.get("tags", [])),
+                "fields": {
+                    "Front": {"value": first["front"]},
+                    "Back": {"value": first.get("back", "")},
+                },
+                "modelName": "Basic",
+                "cards": [c["cardId"] for c in cards],
+            })
+        return out
 
     def find_duplicate(self, front):
         self._check_reachable()
