@@ -28,8 +28,6 @@ A learning session never changes the flagged card and runs no flashcards review 
 
 One OK applies one card's drafts, never several cards' at once.
 
-End when the person stops, or when no card is left flagged; a card not reached stays flagged.
-
 ## Start
 
 Read the flagged cards and say how many there are:
@@ -45,6 +43,8 @@ Otherwise show `decks` as a numbered menu, one line per deck in the order given,
 `<i>. <deck> (<n> card(s))`
 
 The person may answer with the number or the name. Then read only that deck's cards, which come newest first, and take them in that order. Pass the deck name to --deck in single quotes, writing each ' in it as '\''.
+
+Pass the deck name to --deck exactly as the decks list gives it, whatever the person typed: a number, or the name in any case, stands for that listed name.
 
 ```
 /Users/yagizonat/Documents/Projects/productivity-flash-card-manager/.venv/bin/flashcards review list --json --deck '<deck>'
@@ -112,7 +112,9 @@ Report the result; `in_markdown` false means an Anki-only card, with no block to
 
 ## Learning session
 
-Run no command. Teach the concept the card asks about, one small piece at a time, checking after each that the person follows and answering their questions. When the person follows, or asks to stop, offer the other five choices with their numbers. The card stays flagged and stays the current card until one of them is applied.
+Run no flashcards review command, and change nothing on the flagged card, in Anki or in the notes file. A concept question the person asks may add a concept card as their standing instruction says; that is a new pending block, never this card.
+
+Teach the concept the card asks about, one small piece at a time, checking after each that the person follows and answering their questions. When the person follows, or asks to stop, offer the other five choices with their numbers. The card stays flagged and stays the current card until one of them is applied.
 
 ## Clear flag
 
@@ -134,4 +136,12 @@ When a command fails, show its error as printed, say whether anything changed, a
 
 ## End
 
-When the deck is done, or the person moves on, run `/Users/yagizonat/Documents/Projects/productivity-flash-card-manager/.venv/bin/flashcards review list --json` again and ask which deck next, among the decks it lists, or whether to stop.
+When the deck is done, or the person moves on, read the flagged cards again:
+
+```
+/Users/yagizonat/Documents/Projects/productivity-flash-card-manager/.venv/bin/flashcards review list --json
+```
+
+With `count` 0, say `No flagged cards.` and end. Otherwise show the deck menu again, one line per deck in `decks`, numbered from 1, each `<i>. <deck> (<n> card(s))`, and ask which deck next, or whether to stop.
+
+End when the person stops, or when no card is left flagged; a card not reached stays flagged.

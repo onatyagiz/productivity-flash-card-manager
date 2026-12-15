@@ -242,3 +242,50 @@ def test_replace_says_the_original_and_its_review_history_will_be_deleted():
     heading = lines.index("## Replace and Add prerequisites")
     command = next(i for i, line in enumerate(lines) if line.endswith("review replace <<'EOF'"))
     assert heading < at < command
+
+
+def _section(heading: str) -> str:
+    text = _text()
+    start = text.index(f"\n{heading}\n") + 1
+    end = text.find("\n## ", start + 1)
+    return text[start:] if end == -1 else text[start:end]
+
+
+def test_start_passes_the_deck_name_exactly_as_listed():
+    line = (
+        "Pass the deck name to --deck exactly as the decks list gives it, whatever the person typed: "
+        "a number, or the name in any case, stands for that listed name."
+    )
+    lines = _section("## Start").split("\n")
+    command = lines.index(f"{PROGRAM} review list --json --deck '<deck>'")
+    assert line in lines
+    assert lines.index(line) < command
+
+
+def test_learning_session_runs_no_review_command_and_leaves_concept_cards_to_the_standing_instruction():
+    section = _section("## Learning session")
+    for sentence in (
+        "Run no flashcards review command, and change nothing on the flagged card, in Anki or in the notes file.",
+        "A concept question the person asks may add a concept card as their standing instruction says; that is a new pending block, never this card.",
+    ):
+        assert sentence in section, sentence
+    assert "Run no command" not in _text()
+
+
+def test_end_lists_again_and_shows_the_deck_menu_again():
+    lines = _section("## End").split("\n")
+    command = lines.index(f"{PROGRAM} review list --json")
+    count_zero = next(i for i, line in enumerate(lines) if "With `count` 0, say `No flagged cards.` and end." in line)
+    assert "<i>. <deck> (<n> card(s))" in lines[count_zero]
+    end_line = lines.index(
+        "End when the person stops, or when no card is left flagged; a card not reached stays flagged."
+    )
+    assert command < count_zero < end_line
+
+
+def test_every_command_path_sits_in_a_fenced_block():
+    fenced = {line for line, command in _fenced_lines() if command is None}
+    body = _text().split("\n---\n", 1)[1]
+    for line in body.split("\n"):
+        if PROGRAM in line:
+            assert line in fenced, line
