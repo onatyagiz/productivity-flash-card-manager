@@ -535,3 +535,175 @@ def test_review_clear_flag_bad_input_exits_2_before_any_anki_call(
     assert copy in captured.err
     assert e.client.flag_updates == []
     assert _snapshot_tree(e.tmp) == before
+
+
+# ------------------------------------------------------------- review delete
+
+BRANCH_BLOCK = ("**Q:** What is a branch?\n"
+                "**A:** An independent line of work in git.\n"
+                "* **Category:** Git\n"
+                "* **Deck:** Software Engineering\n"
+                "* **Added:** 2026-07-25\n"
+                "* **Imported:** 2026-07-30\n\n")
+BRANCH_GONE = VALID_MD.replace(BRANCH_BLOCK, "")
+
+
+@pytest.fixture
+def delete_env(repo_env, monkeypatch):
+    e = repo_env
+
+    def run(payload):
+        text = payload if isinstance(payload, str) else json.dumps(payload)
+        monkeypatch.setattr("sys.stdin", io.StringIO(text))
+        return main(["review", "delete", "--config", str(e.config)])
+
+    e.run = run
+    return e
+
+
+DELETE_BAD_COPY = "Delete takes no cards — use flashcards review replace to replace the card."
+DELETE_BAD_INPUTS = [
+    ("", "Input is not valid JSON:"),
+    ("not json", "Input is not valid JSON:"),
+    ("[1]", "JSON body must be an object"),
+    ({"old_front": "What is a branch?"}, "card_id is required."),
+    ({"card_id": "x", "old_front": "What is a branch?"}, "card_id is required."),
+    ({"card_id": 1}, "old_front is required."),
+    ({"card_id": 1, "old_front": ""}, "old_front is required."),
+    ({"card_id": 1, "old_front": "What is a branch?", "cards": []}, DELETE_BAD_COPY),
+    ({"card_id": 1, "old_front": "What is a branch?", "cards": [OK_CARD]},
+     DELETE_BAD_COPY),
+    ({"card_id": 1, "old_front": "What is a branch?", "cards": None}, DELETE_BAD_COPY),
+]
+
+
+@pytest.mark.parametrize("payload, copy", DELETE_BAD_INPUTS)
+def test_review_delete_bad_input_exits_2_before_any_pull_or_anki_call(
+        delete_env, capsys, payload, copy):
+    e = delete_env
+    before, head = _snapshot_tree(e.repo), e.head()
+    assert e.run(payload) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert copy in captured.err
+    assert e.events == []
+    assert _snapshot_tree(e.repo) == before and e.head() == head
+    assert e.client.note_deletions == []
+
+
+def test_review_delete_failed_pull_exits_2_before_anything_is_read(
+        delete_env, capsys):
+    e = delete_env
+    _git(e.repo, "remote", "add", "origin", str(e.tmp / "no-such-remote"))
+    before, head = _snapshot_tree(e.repo), e.head()
+    assert e.run({"card_id": 1, "old_front": "What is a branch?"}) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "git pull failed in" in captured.err
+    assert _snapshot_tree(e.repo) == before and e.head() == head
+    assert e.events == ["pull"]
+
+
+@pytest.mark.parametrize("case, copy", [
+    ("unknown", "No Anki note with Front 'What is a ghost?'"),
+    ("two", "matches 2 Anki notes; refusing to guess."),
+    ("unreachable", "Cannot reach AnkiConnect at http://fake"),
+])
+def test_review_delete_unresolved_front_or_anki_unreachable_writes_nothing(
+        delete_env, capsys, case, copy):
+    e = delete_env
+    front = "What is a ghost?" if case == "unknown" else "What is a branch?"
+    if case == "two":
+        e.client.cards.append({"cardId": 9, "note": 109, "front": front,
+                               "deck": "Psychology", "queue": 0, "type": 0,
+                               "tags": [], "flags": 0})
+    if case == "unreachable":
+        e.client.unreachable = True
+    before, head = _snapshot_tree(e.repo), e.head()
+    assert e.run({"card_id": 1, "old_front": front}) == (
+        1 if case == "unreachable" else 2)
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert copy in captured.err
+    assert _snapshot_tree(e.repo) == before and e.head() == head
+    assert "deleteNotes" not in e.events and "commit" not in e.events
+    assert e.client.note_deletions == []
+
+
+def test_review_delete_failed_delete_after_the_write_leaves_the_note_flagged(
+        delete_env, capsys):
+    e = delete_env
+    head = e.head()
+    e.client.delete_error = AnkiConnectError("AnkiConnect deleteNotes failed: boom")
+    assert e.run({"card_id": 1, "old_front": "What is a branch?"}) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "AnkiConnect deleteNotes failed: boom" in captured.err
+    assert e.source.read_text(encoding="utf-8") == BRANCH_GONE
+    flags = {c["cardId"]: c["flags"] for c in e.client.cards}
+    assert flags[1] == 3
+    assert "commit" not in e.events and e.head() == head
+
+
+def test_review_delete_failed_commit_exits_2_and_the_write_stands(
+        delete_env, capsys):
+    e = delete_env
+    e.hooks.commit_error = PersonalRepoError("git commit failed in /x: boom")
+    assert e.run({"card_id": 1, "old_front": "What is a branch?"}) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "git commit failed in /x: boom" in captured.err
+    assert e.source.read_text(encoding="utf-8") == BRANCH_GONE
+    assert e.client.note_deletions == [[101]]
+
+
+def test_review_delete_markdown_card_removes_the_block_and_deletes_the_note_last(
+        delete_env, capsys):
+    e = delete_env
+    assert e.run({"card_id": 1, "old_front": "What is a branch?"}) == 0
+    captured = capsys.readouterr()
+    assert captured.out.strip() == (
+        '{"deleted": true, "note_id": 101, "in_markdown": true}')
+    assert e.source.read_text(encoding="utf-8") == BRANCH_GONE
+    assert e.events == ["pull", "findDuplicate", "deleteNotes", "commit"]
+    assert e.client.text_at_delete == BRANCH_GONE
+    assert _git(e.repo, "log", "-1", "--format=%s").strip() == (
+        "flashcards review: delete 'What is a branch?'")
+    assert _git(e.repo, "status", "--porcelain") == ""
+    assert "Deleted 'What is a branch?'" in captured.err
+    head, deletions = e.head(), list(e.client.note_deletions)
+    assert e.run({"card_id": 1, "old_front": "What is a branch?"}) == 2
+    captured = capsys.readouterr()
+    assert "No Anki note with Front 'What is a branch?'" in captured.err
+    assert e.source.read_text(encoding="utf-8") == BRANCH_GONE
+    assert e.head() == head and e.client.note_deletions == deletions == [[101]]
+
+
+@pytest.mark.parametrize("case", ["anki_only", "after_failed_delete"])
+def test_review_delete_anki_only_note_is_deleted_with_nothing_written(
+        delete_env, capsys, case):
+    e = delete_env
+    if case == "anki_only":
+        card_id, front, note_id = 6, LONG_Q, 60
+    else:
+        card_id, front, note_id = 1, "What is a branch?", 101
+        e.client.delete_error = AnkiConnectError("AnkiConnect deleteNotes failed: boom")
+        assert e.run({"card_id": card_id, "old_front": front}) == 1
+        capsys.readouterr()
+        e.client.delete_error = None
+        del e.events[:]
+    before_bytes = e.source.read_bytes()
+    before_ino = e.source.stat().st_ino
+    head = e.head()
+    assert e.run({"card_id": card_id, "old_front": front}) == 0
+    captured = capsys.readouterr()
+    assert captured.out.strip() == (
+        f'{{"deleted": true, "note_id": {note_id}, "in_markdown": false}}')
+    if case == "anki_only":
+        assert f"Deleted '{LONG_Q[:59]}…'" in captured.err
+    assert e.source.read_bytes() == before_bytes
+    assert e.source.stat().st_ino == before_ino
+    assert e.head() == head
+    assert e.events == ["pull", "findDuplicate", "deleteNotes"]
+    assert note_id in e.client.note_deletions[-1]
+    assert card_id not in [c["cardId"] for c in e.client.cards]
