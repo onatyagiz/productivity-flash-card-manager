@@ -33,7 +33,7 @@ Each stage delivers something a person can see hold. A feature names its stage i
 |---|---|---|---|---|
 | 1 | F-001 Baseline under the template | auto | 3/3 done | done |
 | 1 | F-005 Corrections | auto | 0/13 done | not started |
-| 1 | F-008 Review flagged cards in a Claude Code session | human_test | 12/14 done | in progress |
+| 1 | F-008 Review flagged cards in a Claude Code session | human_test | 14/14 done | awaiting human |
 | 2 | F-002 Second source file on Google Drive | human_test | 0/8 done | not started |
 | 2 | F-006 Paste inbox | human_test | 0/4 done | not started |
 | 3 | F-003 Cards from other assistants | human_test | 0/2 done | not started |
