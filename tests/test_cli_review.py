@@ -772,3 +772,44 @@ def test_review_delete_anki_only_note_is_deleted_with_nothing_written(
     assert e.events == ["pull", "findDuplicate", "deleteNotes"]
     assert note_id in e.client.note_deletions[-1]
     assert card_id not in [c["cardId"] for c in e.client.cards]
+
+
+# ------------------------------------------- a pull that changes the notes file
+
+PULLED_BLOCK = ("\n**Q:** What was pulled in?\n"
+                "**A:** A block that arrived from the remote.\n"
+                "* **Category:** Git\n"
+                "* **Deck:** Software Engineering\n"
+                "* **Added:** 2026-07-27\n"
+                "* **Imported:**\n")
+
+
+def _pull_appends_a_block(e, monkeypatch):
+    pull = cli.pull_if_repo
+
+    def pulling(d):
+        with open(e.source, "a", encoding="utf-8") as f:
+            f.write(PULLED_BLOCK)
+        return pull(d)
+
+    monkeypatch.setattr(cli, "pull_if_repo", pulling)
+
+
+def test_review_delete_reads_the_file_after_the_pull(delete_env, monkeypatch):
+    e = delete_env
+    _pull_appends_a_block(e, monkeypatch)
+    assert e.run({"card_id": 1, "old_front": "What is a branch?"}) == 0
+    text = e.source.read_text(encoding="utf-8")
+    assert "What was pulled in?" in text
+    assert "What is a branch?" not in text
+
+
+def test_review_replace_reads_the_file_after_the_pull(repo_env, monkeypatch):
+    e = repo_env
+    _pull_appends_a_block(e, monkeypatch)
+    assert e.run({"card_id": 1, "old_front": "What is a branch?",
+                  "cards": [_draft("New?")]}) == 0
+    text = e.source.read_text(encoding="utf-8")
+    assert "What was pulled in?" in text
+    assert "What is a branch?" not in text
+    assert "New?" in text
