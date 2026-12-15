@@ -79,14 +79,14 @@ def env(tmp_path, monkeypatch):
 def test_review_list_json_lists_every_flagged_card_with_the_v2_keys(env, capsys):
     assert env.run("--json") == 0
     out = json.loads(capsys.readouterr().out)
-    assert set(out) == {"count", "cards", "taxonomy"}
+    assert set(out) == {"count", "decks", "cards", "taxonomy"}
     assert out["count"] == 4
-    assert [c["card_id"] for c in out["cards"]] == [1, 2, 5, 6]
+    assert [c["card_id"] for c in out["cards"]] == [6, 5, 2, 1]
     keys = {"card_id", "note_id", "flag", "question", "answer", "deck",
             "queue_label", "category", "in_markdown"}
     for c in out["cards"]:
         assert set(c) == keys
-    c1, c2, c5, c6 = out["cards"]
+    c6, c5, c2, c1 = out["cards"]
     assert (c1["flag"], c1["category"], c1["deck"], c1["queue_label"],
             c1["in_markdown"]) == (3, "Git", "Software Engineering", "review", True)
     assert c1["answer"] == "An independent line of work in git."
@@ -98,6 +98,11 @@ def test_review_list_json_lists_every_flagged_card_with_the_v2_keys(env, capsys)
         "Psychology", "learning", False)
     assert c6["category"] == ""
     assert out["taxonomy"] == {"categories": CATEGORIES, "approved_decks": DECKS}
+    # only the note id orders the cards: the older card 1 comes first at note 70
+    env.client.cards[0]["note"] = 70
+    assert env.run("--json") == 0
+    out = json.loads(capsys.readouterr().out)
+    assert [c["card_id"] for c in out["cards"]] == [1, 6, 5, 2]
 
 
 def test_review_list_text_prints_the_v2_copy(env, capsys):
@@ -105,10 +110,10 @@ def test_review_list_text_prints_the_v2_copy(env, capsys):
     short = LONG_Q[:59] + "…"
     assert capsys.readouterr().out == (
         "4 flagged card(s):\n"
-        "  1  What is a branch?  (Software Engineering · review)\n"
-        "  2  What is cognitive dissonance?  (Psychology · new)\n"
-        "  5  What is a data lake?  (Psychology · learning · Anki-only)\n"
         f"  6  {short}  (Software Engineering · review · Anki-only)\n"
+        "  5  What is a data lake?  (Psychology · learning · Anki-only)\n"
+        "  2  What is cognitive dissonance?  (Psychology · new)\n"
+        "  1  What is a branch?  (Software Engineering · review)\n"
     )
 
 
@@ -117,7 +122,7 @@ def test_review_list_with_no_flagged_card(env, capsys):
         c["flags"] = 0
     assert env.run("--json") == 0
     assert json.loads(capsys.readouterr().out) == {
-        "count": 0, "cards": [],
+        "count": 0, "decks": [], "cards": [],
         "taxonomy": {"categories": CATEGORIES, "approved_decks": DECKS}}
     assert env.run() == 0
     assert capsys.readouterr().out == "No flagged cards.\n"
@@ -125,6 +130,66 @@ def test_review_list_with_no_flagged_card(env, capsys):
 
 def _snapshot(root):
     return {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+
+DECKS_SEEN = [{"deck": "Psychology", "count": 2},
+              {"deck": "Software Engineering", "count": 2}]
+
+
+def test_review_list_decks_name_each_flagged_deck_once_ordered_ignoring_case(
+        env, capsys):
+    assert env.run("--json") == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["decks"] == DECKS_SEEN
+    assert all(set(d) == {"deck", "count"} for d in out["decks"])
+    assert sum(d["count"] for d in out["decks"]) == out["count"]
+    env.client.cards[4]["deck"] = "algorithms"
+    assert env.run("--json") == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["decks"] == [{"deck": "algorithms", "count": 1},
+                            {"deck": "Psychology", "count": 2},
+                            {"deck": "Software Engineering", "count": 1}]
+
+
+def test_review_list_deck_does_not_take_a_subdeck_of_that_deck(env, capsys):
+    env.client.cards[1]["deck"] = "Psychology::Sub"
+    assert env.run("--json", "--deck", "Psychology") == 0
+    out = json.loads(capsys.readouterr().out)
+    assert [c["card_id"] for c in out["cards"]] == [5]
+    assert env.run("--json", "--deck", "Psychology::Sub") == 0
+    out = json.loads(capsys.readouterr().out)
+    assert [c["card_id"] for c in out["cards"]] == [2]
+
+
+@pytest.mark.parametrize("deck,ids", [("Psychology", [5, 2]),
+                                      ("psychology", []),
+                                      ("Psych", []),
+                                      ("Psychology ", []),
+                                      ("ology", []),
+                                      ("Nowhere", [])])
+def test_review_list_deck_narrows_count_and_cards_to_that_deck_exactly(
+        env, capsys, deck, ids):
+    before = _snapshot(env.tmp)
+    assert env.run("--json", "--deck", deck) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["count"] == len(ids)
+    assert [c["card_id"] for c in out["cards"]] == ids
+    assert out["decks"] == DECKS_SEEN
+    assert env.run("--deck", deck) == 0
+    text = capsys.readouterr().out
+    if ids:
+        short = "What is a data lake?"
+        assert text == (
+            "2 flagged card(s):\n"
+            f"  5  {short}  (Psychology · learning · Anki-only)\n"
+            "  2  What is cognitive dissonance?  (Psychology · new)\n")
+    else:
+        assert text == "No flagged cards.\n"
+    assert _snapshot(env.tmp) == before
+    assert env.pulls == [] and env.commits == [] and env.gits == []
+    c = env.client
+    assert not (c.added or c.field_updates or c.flag_updates
+                or c.note_deletions or c.deck_changes or c.created_decks)
 
 
 def test_review_list_writes_nothing_and_does_not_pull(env):
@@ -535,3 +600,216 @@ def test_review_clear_flag_bad_input_exits_2_before_any_anki_call(
     assert copy in captured.err
     assert e.client.flag_updates == []
     assert _snapshot_tree(e.tmp) == before
+
+
+# ------------------------------------------------------------- review delete
+
+BRANCH_BLOCK = ("**Q:** What is a branch?\n"
+                "**A:** An independent line of work in git.\n"
+                "* **Category:** Git\n"
+                "* **Deck:** Software Engineering\n"
+                "* **Added:** 2026-07-25\n"
+                "* **Imported:** 2026-07-30\n\n")
+BRANCH_GONE = VALID_MD.replace(BRANCH_BLOCK, "")
+
+
+@pytest.fixture
+def delete_env(repo_env, monkeypatch):
+    e = repo_env
+
+    def run(payload):
+        text = payload if isinstance(payload, str) else json.dumps(payload)
+        monkeypatch.setattr("sys.stdin", io.StringIO(text))
+        return main(["review", "delete", "--config", str(e.config)])
+
+    e.run = run
+    return e
+
+
+DELETE_BAD_COPY = "Delete takes no cards — use flashcards review replace to replace the card."
+DELETE_BAD_INPUTS = [
+    ("", "Input is not valid JSON:"),
+    ("not json", "Input is not valid JSON:"),
+    ("[1]", "JSON body must be an object"),
+    ({"old_front": "What is a branch?"}, "card_id is required."),
+    ({"card_id": "x", "old_front": "What is a branch?"}, "card_id is required."),
+    ({"card_id": 1}, "old_front is required."),
+    ({"card_id": 1, "old_front": ""}, "old_front is required."),
+    ({"card_id": 1, "old_front": "What is a branch?", "cards": []}, DELETE_BAD_COPY),
+    ({"card_id": 1, "old_front": "What is a branch?", "cards": [OK_CARD]},
+     DELETE_BAD_COPY),
+    ({"card_id": 1, "old_front": "What is a branch?", "cards": None}, DELETE_BAD_COPY),
+]
+
+
+@pytest.mark.parametrize("payload, copy", DELETE_BAD_INPUTS)
+def test_review_delete_bad_input_exits_2_before_any_pull_or_anki_call(
+        delete_env, capsys, payload, copy):
+    e = delete_env
+    before, head = _snapshot_tree(e.repo), e.head()
+    assert e.run(payload) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert copy in captured.err
+    assert e.events == []
+    assert _snapshot_tree(e.repo) == before and e.head() == head
+    assert e.client.note_deletions == []
+
+
+def test_review_delete_failed_pull_exits_2_before_anything_is_read(
+        delete_env, capsys):
+    e = delete_env
+    _git(e.repo, "remote", "add", "origin", str(e.tmp / "no-such-remote"))
+    before, head = _snapshot_tree(e.repo), e.head()
+    assert e.run({"card_id": 1, "old_front": "What is a branch?"}) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "git pull failed in" in captured.err
+    assert _snapshot_tree(e.repo) == before and e.head() == head
+    assert e.events == ["pull"]
+
+
+@pytest.mark.parametrize("case, copy", [
+    ("unknown", "No Anki note with Front 'What is a ghost?'"),
+    ("two", "matches 2 Anki notes; refusing to guess."),
+    ("unreachable", "Cannot reach AnkiConnect at http://fake"),
+])
+def test_review_delete_unresolved_front_or_anki_unreachable_writes_nothing(
+        delete_env, capsys, case, copy):
+    e = delete_env
+    front = "What is a ghost?" if case == "unknown" else "What is a branch?"
+    if case == "two":
+        e.client.cards.append({"cardId": 9, "note": 109, "front": front,
+                               "deck": "Psychology", "queue": 0, "type": 0,
+                               "tags": [], "flags": 0})
+    if case == "unreachable":
+        e.client.unreachable = True
+    before, head = _snapshot_tree(e.repo), e.head()
+    assert e.run({"card_id": 1, "old_front": front}) == (
+        1 if case == "unreachable" else 2)
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert copy in captured.err
+    assert _snapshot_tree(e.repo) == before and e.head() == head
+    assert "deleteNotes" not in e.events and "commit" not in e.events
+    assert e.client.note_deletions == []
+
+
+def test_review_delete_failed_delete_after_the_write_leaves_the_note_flagged(
+        delete_env, capsys):
+    e = delete_env
+    head = e.head()
+    e.client.delete_error = AnkiConnectError("AnkiConnect deleteNotes failed: boom")
+    assert e.run({"card_id": 1, "old_front": "What is a branch?"}) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "AnkiConnect deleteNotes failed: boom" in captured.err
+    assert e.source.read_text(encoding="utf-8") == BRANCH_GONE
+    flags = {c["cardId"]: c["flags"] for c in e.client.cards}
+    assert flags[1] == 3
+    assert "commit" not in e.events and e.head() == head
+
+
+def test_review_delete_failed_commit_exits_2_and_the_write_stands(
+        delete_env, capsys):
+    e = delete_env
+    e.hooks.commit_error = PersonalRepoError("git commit failed in /x: boom")
+    assert e.run({"card_id": 1, "old_front": "What is a branch?"}) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "git commit failed in /x: boom" in captured.err
+    assert e.source.read_text(encoding="utf-8") == BRANCH_GONE
+    assert e.client.note_deletions == [[101]]
+
+
+def test_review_delete_markdown_card_removes_the_block_and_deletes_the_note_last(
+        delete_env, capsys):
+    e = delete_env
+    assert e.run({"card_id": 1, "old_front": "What is a branch?"}) == 0
+    captured = capsys.readouterr()
+    assert captured.out.strip() == (
+        '{"deleted": true, "note_id": 101, "in_markdown": true}')
+    assert e.source.read_text(encoding="utf-8") == BRANCH_GONE
+    assert e.events == ["pull", "findDuplicate", "deleteNotes", "commit"]
+    assert e.client.text_at_delete == BRANCH_GONE
+    assert _git(e.repo, "log", "-1", "--format=%s").strip() == (
+        "flashcards review: delete 'What is a branch?'")
+    assert _git(e.repo, "status", "--porcelain") == ""
+    assert "Deleted 'What is a branch?'" in captured.err
+    head, deletions = e.head(), list(e.client.note_deletions)
+    assert e.run({"card_id": 1, "old_front": "What is a branch?"}) == 2
+    captured = capsys.readouterr()
+    assert "No Anki note with Front 'What is a branch?'" in captured.err
+    assert e.source.read_text(encoding="utf-8") == BRANCH_GONE
+    assert e.head() == head and e.client.note_deletions == deletions == [[101]]
+
+
+@pytest.mark.parametrize("case", ["anki_only", "after_failed_delete"])
+def test_review_delete_anki_only_note_is_deleted_with_nothing_written(
+        delete_env, capsys, case):
+    e = delete_env
+    if case == "anki_only":
+        card_id, front, note_id = 6, LONG_Q, 60
+    else:
+        card_id, front, note_id = 1, "What is a branch?", 101
+        e.client.delete_error = AnkiConnectError("AnkiConnect deleteNotes failed: boom")
+        assert e.run({"card_id": card_id, "old_front": front}) == 1
+        capsys.readouterr()
+        e.client.delete_error = None
+        del e.events[:]
+    before_bytes = e.source.read_bytes()
+    before_ino = e.source.stat().st_ino
+    head = e.head()
+    assert e.run({"card_id": card_id, "old_front": front}) == 0
+    captured = capsys.readouterr()
+    assert captured.out.strip() == (
+        f'{{"deleted": true, "note_id": {note_id}, "in_markdown": false}}')
+    if case == "anki_only":
+        assert f"Deleted '{LONG_Q[:59]}…'" in captured.err
+    assert e.source.read_bytes() == before_bytes
+    assert e.source.stat().st_ino == before_ino
+    assert e.head() == head
+    assert e.events == ["pull", "findDuplicate", "deleteNotes"]
+    assert note_id in e.client.note_deletions[-1]
+    assert card_id not in [c["cardId"] for c in e.client.cards]
+
+
+# ------------------------------------------- a pull that changes the notes file
+
+PULLED_BLOCK = ("\n**Q:** What was pulled in?\n"
+                "**A:** A block that arrived from the remote.\n"
+                "* **Category:** Git\n"
+                "* **Deck:** Software Engineering\n"
+                "* **Added:** 2026-07-27\n"
+                "* **Imported:**\n")
+
+
+def _pull_appends_a_block(e, monkeypatch):
+    pull = cli.pull_if_repo
+
+    def pulling(d):
+        with open(e.source, "a", encoding="utf-8") as f:
+            f.write(PULLED_BLOCK)
+        return pull(d)
+
+    monkeypatch.setattr(cli, "pull_if_repo", pulling)
+
+
+def test_review_delete_reads_the_file_after_the_pull(delete_env, monkeypatch):
+    e = delete_env
+    _pull_appends_a_block(e, monkeypatch)
+    assert e.run({"card_id": 1, "old_front": "What is a branch?"}) == 0
+    text = e.source.read_text(encoding="utf-8")
+    assert "What was pulled in?" in text
+    assert "What is a branch?" not in text
+
+
+def test_review_replace_reads_the_file_after_the_pull(repo_env, monkeypatch):
+    e = repo_env
+    _pull_appends_a_block(e, monkeypatch)
+    assert e.run({"card_id": 1, "old_front": "What is a branch?",
+                  "cards": [_draft("New?")]}) == 0
+    text = e.source.read_text(encoding="utf-8")
+    assert "What was pulled in?" in text
+    assert "What is a branch?" not in text
+    assert "New?" in text

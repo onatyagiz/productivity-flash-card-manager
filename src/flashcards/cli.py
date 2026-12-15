@@ -35,7 +35,8 @@ from .logging_setup import logger, setup_logging
 from .models import Card
 from .parser import parse_file
 from .reformat import run_reformat
-from .review import ReviewError, clear_flag, fetch_flagged, replace_card, validate_replace_drafts
+from .review import (ReviewError, clear_flag, delete_card, fetch_flagged,
+                     replace_card, validate_replace_drafts)
 from .settings import (
     DEFAULT_LOG_LIMIT,
     SettingsError,
@@ -150,10 +151,15 @@ def build_parser() -> argparse.ArgumentParser:
         "list", parents=[common], help="list every flagged card")
     p_review_list.add_argument("--json", action="store_true",
                                help="print one JSON object instead of text")
+    p_review_list.add_argument("--deck", default=None,
+                               help="only the cards in this deck, exact name")
 
     review_sub.add_parser(
         "replace", parents=[common],
         help="replace a flagged card with new cards (JSON on standard input)")
+    review_sub.add_parser(
+        "delete", parents=[common],
+        help="delete a flagged card and its note (JSON on standard input)")
     review_sub.add_parser(
         "clear-flag", parents=[common],
         help="clear a card's flag (JSON on standard input)")
@@ -353,11 +359,16 @@ def _read_review_body() -> tuple[dict, int]:
     return body, card_id
 
 
-def _cmd_review_replace(args, config: Config) -> int:
-    body, _ = _read_review_body()
+def _old_front(body: dict) -> str:
     old_front = str(body.get("old_front") or "")
     if not old_front:
         raise ReviewError("old_front is required.")
+    return old_front
+
+
+def _cmd_review_replace(args, config: Config) -> int:
+    body, _ = _read_review_body()
+    old_front = _old_front(body)
     drafts = body.get("cards")
     validate_replace_drafts(drafts)
     path = resolve_source(args.file, config)
@@ -379,6 +390,27 @@ def _cmd_review_replace(args, config: Config) -> int:
     return 0
 
 
+def _cmd_review_delete(args, config: Config) -> int:
+    body, _ = _read_review_body()
+    old_front = _old_front(body)
+    if "cards" in body:
+        raise ReviewError(
+            "Delete takes no cards — use flashcards review replace to replace the card.")
+    path = resolve_source(args.file, config)
+    personal_dir = Path(config.taxonomy_file).expanduser().parent
+    pull_if_repo(personal_dir)
+    md_cards, _, lines = parse_file(path)
+    client = AnkiClient(config.anki_connect_url)
+    result, _ = delete_card(md_cards, lines, client, path, old_front=old_front)
+    logger.info("Deleted '%s'", Card(question=old_front, answer="").short_q())
+    if result.in_markdown:
+        commit_and_push_if_repo(
+            personal_dir, f"flashcards review: delete {old_front!r}")
+    print(json.dumps({"deleted": True, "note_id": result.note_id,
+                      "in_markdown": result.in_markdown}))
+    return 0
+
+
 def _cmd_review_clear_flag(args, config: Config) -> int:
     _, card_id = _read_review_body()
     clear_flag(AnkiClient(config.anki_connect_url), card_id)
@@ -392,17 +424,29 @@ def cmd_review(args, config: Config) -> int:
         return _cmd_review_clear_flag(args, config)
     if args.review_command == "replace":
         return _cmd_review_replace(args, config)
+    if args.review_command == "delete":
+        return _cmd_review_delete(args, config)
     if args.review_command == "list":
         path = resolve_source(args.file, config)
         taxonomy = load_taxonomy(config.taxonomy_file)
         md_cards, _, _ = parse_file(path)
         rows = fetch_flagged(AnkiClient(config.anki_connect_url), md_cards,
                              categories=taxonomy.categories)
+        rows = sorted(rows, key=lambda r: r.note_id, reverse=True)
+        deck_counts: dict[str, int] = {}
+        for r in rows:
+            deck_counts[r.deck] = deck_counts.get(r.deck, 0) + 1
+        decks = [{"deck": d, "count": n}
+                 for d, n in sorted(deck_counts.items(),
+                                    key=lambda kv: kv[0].casefold())]
+        if args.deck is not None:
+            rows = [r for r in rows if r.deck == args.deck]
         if args.json:
             cards = [{k: v for k, v in r.to_dict().items() if k in REVIEW_CARD_KEYS}
                      for r in rows]
             print(json.dumps({
                 "count": len(cards),
+                "decks": decks,
                 "cards": cards,
                 "taxonomy": {"categories": list(taxonomy.categories),
                              "approved_decks": list(taxonomy.approved_decks)},

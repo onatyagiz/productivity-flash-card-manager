@@ -13,7 +13,7 @@ Facts about accounts and outside services carry the date they were checked. Rech
 - **Name.** productivity-flash-cards. The Python package and the command are both `flashcards`, version 0.1.0 (`pyproject.toml`).
 - **Code repository.** `github.com/onatyagiz/productivity-flash-card-manager`.
 - **Desktop app.** `~/Desktop/Flashcards UI.app`, an AppleScript applet compiled from `scripts/open-ui.applescript`. No bundle identifier is registered anywhere; nothing is signed.
-- **Review skill.** `/flashcard-review-flagged` (F-008; `docs/product.md`, V1 to V10). Its one file is `skills/flashcard-review-flagged/SKILL.md` in the code repository, linked into the person's Claude Code skills as `~/.claude/skills/flashcard-review-flagged` (F8).
+- **Review skill.** `/flashcard-review-flagged` (F-008; `docs/product.md`, V1 to V12). Its one file is `skills/flashcard-review-flagged/SKILL.md` in the code repository, linked into the person's Claude Code skills as `~/.claude/skills/flashcard-review-flagged` (F8).
 - **Design project.** Claude Design, **Flashcards Control Panel** (`docs/design.md`, Reading the designs).
 - **Addresses the tool depends on.** AnkiConnect at `http://127.0.0.1:8765`; `https://api.anthropic.com/v1/messages`; `https://api.openai.com/v1/chat/completions`; `https://generativelanguage.googleapis.com/v1beta/models/<model>:generateContent`; the personal repo's GitHub remote.
 - **Machine-specific paths.** `scripts/open-ui.sh` and `scripts/open-ui.applescript` hold the repository's absolute path on this Mac; moving the repository means editing both and rebuilding the app (F5). `skills/flashcard-review-flagged/SKILL.md` holds it too, in the path of `.venv/bin/flashcards` that it runs; moving the repository means editing it and linking it again (F8).
