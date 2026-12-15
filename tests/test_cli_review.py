@@ -151,8 +151,21 @@ def test_review_list_decks_name_each_flagged_deck_once_ordered_ignoring_case(
                             {"deck": "Software Engineering", "count": 1}]
 
 
+def test_review_list_deck_does_not_take_a_subdeck_of_that_deck(env, capsys):
+    env.client.cards[1]["deck"] = "Psychology::Sub"
+    assert env.run("--json", "--deck", "Psychology") == 0
+    out = json.loads(capsys.readouterr().out)
+    assert [c["card_id"] for c in out["cards"]] == [5]
+    assert env.run("--json", "--deck", "Psychology::Sub") == 0
+    out = json.loads(capsys.readouterr().out)
+    assert [c["card_id"] for c in out["cards"]] == [2]
+
+
 @pytest.mark.parametrize("deck,ids", [("Psychology", [5, 2]),
                                       ("psychology", []),
+                                      ("Psych", []),
+                                      ("Psychology ", []),
+                                      ("ology", []),
                                       ("Nowhere", [])])
 def test_review_list_deck_narrows_count_and_cards_to_that_deck_exactly(
         env, capsys, deck, ids):
